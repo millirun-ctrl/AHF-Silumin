@@ -30,7 +30,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Read application version
         id: version
@@ -51,12 +50,12 @@ jobs:
           python -m pip install -r requirements.txt "pyinstaller>=6.10,<7"
 
       - name: Build Windows EXE
-        run: python -m PyInstaller --noconfirm --clean Silumin_Vostok_AHF_Control_v1.8.20.spec
+        run: python -m PyInstaller --noconfirm --clean Silumin_Vostok_AHF_Control.spec
 
       - name: Prepare EXE and SHA-256
         shell: pwsh
         run: |
-          $source = "dist/Silumin-Vostok_AHF_Control_v1.8.20.exe"
+          $source = "dist/Silumin-Vostok_AHF_Control.exe"
           if (!(Test-Path $source)) { throw "Build output not found: $source" }
           $asset = "dist/AHF-Silumin-Windows.exe"
           Copy-Item $source $asset -Force
