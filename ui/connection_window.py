@@ -788,6 +788,8 @@ class ConnectionWindow(QMainWindow):
         self._interval_access_unlocked = False
         self._engineering_widgets = []
         self.worker: ConnectionWorker | None = None
+        self._connection_state = "disconnected"
+        self._last_analog_sample_time: float | None = None
         self.metrics: dict[str, QLabel] = {}
         self.ct_side: str | None = None
         self.latest_analog_registers: list[int | None] | None = None
@@ -833,6 +835,7 @@ class ConnectionWindow(QMainWindow):
         self.pages.addWidget(self._registers()); self.pages.addWidget(self._filter_settings())
         self.pages.addWidget(self._events()); self.pages.addWidget(self._alarm_journal())
         self.pages.addWidget(self._connection())
+        self.pages.addWidget(self._diagnostics_page())
         body_layout.addWidget(self.pages, 1)
         root_layout.addWidget(body, 1)
         footer = QHBoxLayout(); footer.setContentsMargins(18, 7, 18, 7)
@@ -977,7 +980,7 @@ class ConnectionWindow(QMainWindow):
         for i, (icon, title) in enumerate((("▦", "Состояние"), ("◎", "Фазор сети"), ("◉", "Измерения"),
                                            ("∿", "Гармоники"), ("▤", "Параметры"),
                                            ("⚙", "Настройка фильтра"), ("♧", "Журнал событий"),
-                                           ("⚠", "Журнал аварий"), ("⌁", "Подключение"))):
+                                           ("⚠", "Журнал аварий"), ("⌁", "Подключение"), ("✓", "Проверка"))):
             btn = QPushButton(f"{icon}    {title}"); btn.setObjectName("nav")
             btn.setProperty("active", i == 0); btn.clicked.connect(lambda checked=False, n=i: self._show_page(n))
             layout.addWidget(btn); self.nav_buttons.append(btn)
@@ -996,9 +999,15 @@ class ConnectionWindow(QMainWindow):
             return
         if self.pages.currentIndex() == 5 and index != 5:
             self.filter_harmonic_table.itemDelegateForColumn(2).auto_confirmed = False
+        if self.pages.currentIndex() == 9 and index != 9:
+            self.diagnostics_timer.stop()
         self.pages.setCurrentIndex(index)
         if self.worker and self.worker.isRunning():
-            self.worker.set_active_page(index)
+            # Diagnostics reuses dashboard polling and does not write to the filter.
+            self.worker.set_active_page(0 if index == 9 else index)
+        if index == 9:
+            self._refresh_diagnostics()
+            self.diagnostics_timer.start()
         for i, btn in enumerate(self.nav_buttons):
             btn.setProperty("active", i == index); btn.style().unpolish(btn); btn.style().polish(btn)
         self.histogram_timer.stop()
@@ -4472,6 +4481,247 @@ class ConnectionWindow(QMainWindow):
         layout.addWidget(history); layout.addStretch()
         return w
 
+    def _diagnostics_page(self) -> QWidget:
+        w, layout = self._page(
+            "Проверка",
+            "Самодиагностика связи и измерений AHF · только чтение, без изменения настроек фильтра",
+        )
+
+        actions = QHBoxLayout()
+        refresh_button = QPushButton("Обновить результаты")
+        refresh_button.clicked.connect(self._refresh_diagnostics)
+        actions.addWidget(refresh_button)
+        update_button = QPushButton("Проверить обновления")
+        update_button.clicked.connect(self._program_update)
+        actions.addWidget(update_button)
+        connection_button = QPushButton("Настройки подключения")
+        connection_button.clicked.connect(lambda: self._show_page(8))
+        actions.addWidget(connection_button)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+        self.diagnostics_summary = QLabel("Проверка ещё не выполнялась")
+        self.diagnostics_summary.setWordWrap(True)
+        self.diagnostics_summary.setStyleSheet(
+            "color:#8fc7ff;background:#192638;border:1px solid #35475e;"
+            "padding:11px 13px;border-radius:7px;font-weight:600"
+        )
+        layout.addWidget(self.diagnostics_summary)
+
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(14)
+        self.diagnostics_items = {}
+        cards = (
+            ("connection", "Modbus TCP"),
+            ("analog", "Аналоговые регистры"),
+            ("alarms", "Аварийные сигналы FC02"),
+            ("electrical", "Напряжение и частота сети"),
+            ("cosphi", "COS PHI со стороны сети"),
+            ("harmonics", "THDi · Grid / Load"),
+        )
+        for index, (key, title) in enumerate(cards):
+            box, column = panel(title)
+            status = QLabel("ОЖИДАНИЕ")
+            status.setStyleSheet("font-size:16px;font-weight:700;color:#8fc7ff")
+            detail = label("Проверка не выполнялась")
+            detail.setWordWrap(True)
+            column.addWidget(status)
+            column.addWidget(detail)
+            grid.addWidget(box, index // 3, index % 3)
+            self.diagnostics_items[key] = (status, detail)
+        for column in range(3):
+            grid.setColumnStretch(column, 1)
+        layout.addLayout(grid)
+
+        self.diagnostics_version_label = label(
+            f"Версия программы: {APP_VERSION} · обновления доступны через публичный GitHub Releases"
+        )
+        self.diagnostics_version_label.setWordWrap(True)
+        layout.addWidget(self.diagnostics_version_label)
+        self.diagnostics_updated_label = label("Последняя проверка: —")
+        layout.addWidget(self.diagnostics_updated_label)
+        layout.addStretch(1)
+
+        self.diagnostics_timer = QTimer(self)
+        self.diagnostics_timer.setInterval(1000)
+        self.diagnostics_timer.timeout.connect(self._refresh_diagnostics)
+        return w
+
+    def _set_diagnostic_item(self, key: str, status: str, detail: str, level: str = "info"):
+        colors = {
+            "ok": "#50d69a",
+            "warning": "#f4bd4f",
+            "error": "#ff8177",
+            "info": "#8fc7ff",
+        }
+        status_label, detail_label = self.diagnostics_items[key]
+        status_label.setText(status)
+        status_label.setStyleSheet(
+            f"font-size:16px;font-weight:700;color:{colors.get(level, colors['info'])}"
+        )
+        detail_label.setText(detail)
+
+    def _refresh_diagnostics(self):
+        if not hasattr(self, "diagnostics_items"):
+            return
+
+        results = []
+        state = getattr(self, "_connection_state", "disconnected")
+        worker_running = bool(self.worker and self.worker.isRunning())
+        if state == "connected" and worker_running:
+            self._set_diagnostic_item(
+                "connection", "ПОДКЛЮЧЕНО",
+                f"Фильтр отвечает по Modbus TCP · {self.host.text().strip()}:{self.port.value()} · Unit ID {self.unit.value()}",
+                "ok",
+            )
+            results.append("ok")
+        elif state == "connecting":
+            self._set_diagnostic_item(
+                "connection", "ПОДКЛЮЧЕНИЕ",
+                "Ожидание ответа активного фильтра.", "warning"
+            )
+            results.append("warning")
+        else:
+            self._set_diagnostic_item(
+                "connection", "НЕТ СВЯЗИ",
+                "Подключите фильтр на вкладке «Подключение», чтобы выполнить проверку данных.",
+                "error",
+            )
+            results.append("error")
+
+        regs = self.latest_analog_registers
+        sample_time = getattr(self, "_last_analog_sample_time", None)
+        if regs is None or sample_time is None:
+            level = "warning" if worker_running else "info"
+            self._set_diagnostic_item(
+                "analog", "НЕТ ДАННЫХ",
+                "Аналоговые регистры ещё не получены. Проверьте соединение и ответ FC04.",
+                level,
+            )
+            results.append(level)
+        else:
+            age = max(0.0, time.monotonic() - sample_time)
+            interval = self.interval.value() if hasattr(self, "interval") else 2.0
+            freshness_limit = max(10.0, float(interval) * 3.0)
+            fresh = age <= freshness_limit
+            self._set_diagnostic_item(
+                "analog", "ДАННЫЕ АКТУАЛЬНЫ" if fresh else "ДАННЫЕ УСТАРЕЛИ",
+                f"Получено слов регистров: {len(regs)} · последнее чтение {age:.1f} с назад "
+                f"(порог актуальности {freshness_limit:.0f} с).",
+                "ok" if fresh else "warning",
+            )
+            results.append("ok" if fresh else "warning")
+
+        if self.last_alarm_states is None:
+            level = "warning" if worker_running else "info"
+            self._set_diagnostic_item(
+                "alarms", "НЕТ ПОДТВЕРЖДЕНИЯ",
+                "Статусные биты FC02 ещё не получены.", level
+            )
+            results.append(level)
+        else:
+            active_count = len(getattr(self, "active_alarm_bits", set()))
+            if active_count:
+                self._set_diagnostic_item(
+                    "alarms", f"АКТИВНЫХ АВАРИЙ: {active_count}",
+                    "Смотрите вкладку «Журнал аварий» для расшифровки сигналов.",
+                    "error",
+                )
+                results.append("error")
+            else:
+                self._set_diagnostic_item(
+                    "alarms", "АКТИВНЫХ АВАРИЙ НЕТ",
+                    "Последнее чтение FC02 получено; активные аварийные биты не обнаружены.",
+                    "ok",
+                )
+                results.append("ok")
+
+        if regs is None:
+            for key, status, detail in (
+                ("electrical", "НЕТ ДАННЫХ", "Напряжения и частота будут проверены после получения аналоговых регистров."),
+                ("cosphi", "НЕТ ДАННЫХ", "COS PHI сети будет проверен после получения регистров 0x0046, 0x0048 и 0x004A."),
+                ("harmonics", "НЕТ ДАННЫХ", "THDi Grid и THDi Load будут показаны после получения аналоговых регистров."),
+            ):
+                self._set_diagnostic_item(key, status, detail, "info")
+                results.append("info")
+        else:
+            voltages = [self._float32(regs, address) for address in VOLTAGE_RMS_REGISTERS]
+            frequencies = [self._float32(regs, address) for address in GRID_FREQUENCY_REGISTERS]
+            voltage_valid = [value is not None and 0.0 < value <= 1000.0 for value in voltages]
+            frequency_valid = [value is not None and 45.0 <= value <= 65.0 for value in frequencies]
+            voltage_text = " · ".join(
+                f"L{index + 1}: {self._fmt(value, ' V', 1)}" for index, value in enumerate(voltages)
+            )
+            frequency_text = " · ".join(
+                f"L{index + 1}: {self._fmt(value, ' Hz', 2)}" for index, value in enumerate(frequencies)
+            )
+            electrical_ok = all(voltage_valid) and all(frequency_valid)
+            self._set_diagnostic_item(
+                "electrical",
+                "ЗНАЧЕНИЯ В ДИАПАЗОНЕ" if electrical_ok else "ПРОВЕРЬТЕ ИЗМЕРЕНИЯ",
+                f"{voltage_text}\n{frequency_text}\n"
+                "Ориентировочный диапазон проверки: U 0–1000 V, f 45–65 Hz. Это не оценка соответствия ГОСТ.",
+                "ok" if electrical_ok else "warning",
+            )
+            results.append("ok" if electrical_ok else "warning")
+
+            power_factors = [self._float32(regs, address) for address in (0x0046, 0x0048, 0x004A)]
+            pf_valid = [value is not None and -1.05 <= value <= 1.05 for value in power_factors]
+            pf_text = " · ".join(
+                f"L{index + 1}: {self._fmt(value, '', 3)}"
+                for index, value in enumerate(power_factors)
+            )
+            self._set_diagnostic_item(
+                "cosphi",
+                "ДАННЫЕ ПОЛУЧЕНЫ" if all(pf_valid) else "ПРОВЕРЬТЕ РЕГИСТРЫ COS PHI",
+                f"{pf_text}\nИсточник: Grid COS PHI, 0x0046 / 0x0048 / 0x004A.",
+                "ok" if all(pf_valid) else "warning",
+            )
+            results.append("ok" if all(pf_valid) else "warning")
+
+            grid_thdi = [self._float32(regs, address) for address in (0x002E, 0x0030, 0x0032)]
+            load_thdi = [self._float32(regs, address) for address in (0x0006, 0x0008, 0x000A)]
+            thdi_valid = all(value is not None and value >= 0 for value in grid_thdi + load_thdi)
+            grid_text = " / ".join(self._fmt(value, " %", 2) for value in grid_thdi)
+            load_text = " / ".join(self._fmt(value, " %", 2) for value in load_thdi)
+            self._set_diagnostic_item(
+                "harmonics",
+                "ДАННЫЕ ПОЛУЧЕНЫ" if thdi_valid else "НЕПОЛНЫЕ ДАННЫЕ",
+                f"Grid L1/L2/L3: {grid_text}\nLoad L1/L2/L3: {load_text}\n"
+                "Показатели приведены для контроля чтения; нормативная оценка здесь не выполняется.",
+                "ok" if thdi_valid else "warning",
+            )
+            results.append("ok" if thdi_valid else "warning")
+
+        errors = results.count("error")
+        warnings = results.count("warning")
+        if errors:
+            summary = f"Проверка завершена: ошибок — {errors}, предупреждений — {warnings}. Проверьте связь и активные аварии."
+            summary_color = "#ff8177"
+        elif warnings:
+            summary = f"Проверка завершена: предупреждений — {warnings}. Некоторые данные отсутствуют или требуют внимания."
+            summary_color = "#f4bd4f"
+        elif regs is not None:
+            summary = "Основные проверки пройдены. Значения получены; это не заменяет проверку защит и соответствия нормативам."
+            summary_color = "#50d69a"
+        else:
+            summary = "Ожидание данных. Подключите активный фильтр для полной проверки."
+            summary_color = "#8fc7ff"
+
+        self.diagnostics_summary.setText(summary)
+        self.diagnostics_summary.setStyleSheet(
+            f"color:{summary_color};background:#192638;border:1px solid #35475e;"
+            "padding:11px 13px;border-radius:7px;font-weight:600"
+        )
+        self.diagnostics_version_label.setText(
+            f"Версия программы: {APP_VERSION} · для проверки публичного релиза нажмите «Проверить обновления»."
+        )
+        self.diagnostics_updated_label.setText(
+            "Последняя проверка: " + datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+        )
+
     def _connection(self) -> QWidget:
         w, layout = self._page("Подключение", "Настройки сетевого соединения с активным фильтром")
         box, col = panel("Modbus TCP client"); box.setMaximumWidth(760)
@@ -5362,6 +5612,7 @@ class ConnectionWindow(QMainWindow):
             return
         regs = sample["analog_registers"]
         self.latest_analog_registers = regs
+        self._last_analog_sample_time = time.monotonic()
         self._filter_refresh_live_sample(sample)
         self._update_ct_location(sample.get("ct_location"))
         self._update_alarm_journal(sample["status_bits"])
