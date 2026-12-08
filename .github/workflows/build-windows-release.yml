@@ -16,6 +16,10 @@ on:
       - "scripts/**"
   workflow_dispatch:
 
+concurrency:
+  group: ahf-windows-release-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
