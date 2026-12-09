@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDoubleSpinBox,
                                QProgressBar)
 
 from services.connection_worker import ConnectionWorker
-from services.github_updater import GithubReleaseWorker, SelfUpdateWorker, clear_saved_token
+from services.github_updater import GithubReleaseWorker, SelfUpdateWorker, clear_saved_token, launch_installer
 from version import APP_VERSION
 from services.profile_scope import profile_scope
 from services.filter_csv import read_csv, write_csv
@@ -4664,7 +4664,7 @@ class ConnectionWindow(QMainWindow):
             self.update_progress.setValue(percent)
             self.update_progress.setFormat(f"{percent}%")
             self.update_status.setText(
-                f"Загрузка EXE: {downloaded / 1048576:.1f} / {total / 1048576:.1f} МБ"
+                f"Загрузка пакета: {downloaded / 1048576:.1f} / {total / 1048576:.1f} МБ"
             )
         else:
             self.update_progress.setRange(0, 0)
@@ -4695,21 +4695,36 @@ class ConnectionWindow(QMainWindow):
             self.update_button.setEnabled(True)
             QMessageBox.information(
                 self, "Обновление программы",
-                f"Обновлений нет.\\nТекущая версия: {result.get('current', APP_VERSION)}"
-                f"\\nПоследняя версия GitHub: {result.get('latest', '—')}"
+                f"Обновлений нет.\nТекущая версия: {result.get('current', APP_VERSION)}"
+                f"\nПоследняя версия GitHub: {result.get('latest', '—')}"
             )
             return
 
         self.update_progress.setRange(0, 100)
         self.update_progress.setValue(100)
         self.update_progress.setFormat("100%")
-        self.update_status.setText("Загрузка завершена · SHA-256 проверен")
         size_mb = Path(result["path"]).stat().st_size / 1048576
+        kind = result.get("kind", "installer")
+        if kind == "installer":
+            title = "Требуется первичная установка"
+            message = (
+                f"Для перехода на новую установочную систему доступна версия {result['latest']}.\n\n"
+                f"Установщик: {result.get('name', 'AHF-Silumin-Setup.exe')}\n"
+                f"Размер: {size_mb:.1f} МБ\nSHA-256 проверен.\n\n"
+                "После установки программа будет запускаться из установленной папки. "
+                "Следующие обновления будут скачивать только изменённые файлы.\n\n"
+                "Запустить установщик сейчас?"
+            )
+        else:
+            title = "Доступно обновление"
+            message = (
+                f"Доступна новая версия {result['latest']} (установлена {APP_VERSION}).\n\n"
+                f"Пакет: {result.get('name', 'ZIP update')}\n"
+                f"Размер: {size_mb:.2f} МБ\nSHA-256 проверен.\n\n"
+                "Скачать и применить обновление сейчас?"
+            )
         answer = QMessageBox.question(
-            self, "Доступно обновление",
-            f"Доступна новая версия {result['latest']} (установлена {APP_VERSION}).\\n\\n"
-            f"Файл: {result.get('name', 'Windows EXE')}\\nРазмер: {size_mb:.1f} МБ\\n"
-            "SHA-256 проверен.\\n\\nУстановить обновление сейчас?",
+            self, title, message,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
@@ -4719,25 +4734,33 @@ class ConnectionWindow(QMainWindow):
             return
 
         try:
-            if getattr(sys, "frozen", False):
-                self.update_status.setText("Подготовка установки…")
-                self.update_progress.setValue(0)
-                self._install_worker = SelfUpdateWorker(result["path"], result["sha256"], self)
-                self._install_worker.progress.connect(self._update_progress_stage)
-                self._install_worker.prepared.connect(self._self_update_prepared)
-                self._install_worker.failed.connect(self._github_update_failed)
-                self._install_worker.start()
-            else:
+            if kind == "installer":
+                self.update_status.setText("Запуск мастера установки…")
+                launch_installer(result["path"])
+                QApplication.quit()
+                return
+
+            if not getattr(sys, "frozen", False):
                 from PySide6.QtCore import QUrl
                 QDesktopServices.openUrl(QUrl.fromLocalFile(result["path"]))
-                self.update_status.setText("Обновление скачано и проверено")
-                self.update_progress.setValue(100)
+                self.update_status.setText("Пакет обновления скачан и проверен")
                 self.update_button.setEnabled(True)
                 QMessageBox.information(
                     self, "Обновление загружено",
-                    f"Новая сборка загружена и проверена:\\n{result['path']}\\n\\n"
-                    "При запуске из исходного кода EXE автоматически не заменяется."
+                    f"Пакет скачан и проверен:\n{result['path']}\n"
+                    "Для применения запустите установленную EXE-версию."
                 )
+                return
+
+            self.update_status.setText("Проверка и подготовка изменённых файлов…")
+            self.update_progress.setValue(0)
+            self._install_worker = SelfUpdateWorker(
+                result["path"], result["sha256"], result["latest"], self
+            )
+            self._install_worker.progress.connect(self._update_progress_stage)
+            self._install_worker.prepared.connect(self._self_update_prepared)
+            self._install_worker.failed.connect(self._github_update_failed)
+            self._install_worker.start()
         except Exception as exc:
             self.update_status.setText("Ошибка установки обновления")
             self.update_progress.setVisible(False)
@@ -4748,8 +4771,8 @@ class ConnectionWindow(QMainWindow):
         QMessageBox.information(
             self,
             "Установка обновления",
-            "Проверенный файл скопирован и подготовлен. Сейчас программа закроется; "
-            "установщик заменит EXE и автоматически запустит новую версию."
+            "Изменённые файлы проверены и подготовлены. Сейчас программа закроется, "
+            "заменит только обновлённые файлы и автоматически запустится снова."
         )
         QApplication.quit()
 
