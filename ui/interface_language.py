@@ -954,6 +954,33 @@ TRANSLATIONS.update({
     "Обновление AHF Control": "AHF Control update"
 })
 
+
+# Additional translations for graph annotations and report headings.
+TRANSLATIONS.update({
+    "ось X: индекс отсчёта (0–127)": "X-axis: sample index (0–127)",
+    "Блок осциллограммы заполнен нулями, но RMS-регистр показывает сигнал.\nЭти отсчёты не отображаются как достоверная осциллограмма.": "Waveform block contains only zeros, but the RMS register indicates a signal.\nThese samples are not displayed as a valid waveform.",
+    "Осциллограмма ещё не получена\nПодключитесь к фильтру и нажмите «Пуск» для чтения всех четырёх блоков.": "No waveform has been received yet.\nConnect to the filter and click “Start” to read all four blocks.",
+    "Δ отсчётов:": "Δ samples:",
+    "Δ кода:": "Δ code:",
+    "Время, мс · Δt=0,3125 мс · 128 точек сохранены": "Time, ms · Δt=0.3125 ms · 128 samples retained",
+    "Электрические градусы · f={self.frequency_hz:g} Hz · 128 точек сохранены": "Electrical degrees · f={self.frequency_hz:g} Hz · 128 samples retained",
+    "Индекс отсчёта (0–127) · сохранён полный буфер": "Sample index (0–127) · full buffer retained",
+    "Выберите до трёх сигналов и подключитесь к AHF для чтения осциллограмм.": "Select up to three signals and connect to the AHF to read waveforms.",
+    "Текущий кадр": "Current frame",
+    " · ошибка чтения": " · read error",
+    "Фазор сети": "Grid phasor",
+    "Общие смещения углов": "Global angle offsets",
+    "Таблица: ": "Table: ",
+    "Организация": "Organization",
+    "Оборудование": "Equipment",
+    "Модель": "Model",
+    "Серийный номер": "Serial number",
+    "Измерение": "Measurement",
+    "нечётные": "odd",
+    "чётные": "even",
+    "Сравнение измерений": "Measurement comparison"
+})
+
 # Safe phrase fragments used by dynamically assembled status messages.
 FRAGMENT_TRANSLATIONS = {
     "Неполное чтение": "Incomplete read",
@@ -1020,6 +1047,30 @@ FRAGMENT_TRANSLATIONS = {
     "Отмена": "Cancel",
     "Продолжить": "Continue",
 }
+FRAGMENT_TRANSLATIONS.update({
+    "Организация": "Organization",
+    "Оборудование": "Equipment",
+    "Модель": "Model",
+    "Серийный номер": "Serial number",
+    "Измерение": "Measurement",
+    "Фазор сети": "Grid phasor",
+    "Общие смещения углов": "Global angle offsets",
+    "Таблица: ": "Table: ",
+    "Сравнение измерений": "Measurement comparison",
+    "нечётные": "odd",
+    "чётные": "even",
+    "ошибка чтения": "read error",
+    "ДО": "BEFORE",
+    "ПОСЛЕ": "AFTER",
+    " сек.": " s",
+    " с": " s",
+    " мин": " min",
+    " мс": " ms",
+    " МБ": " MB",
+    " А": " A",
+    " В": " V",
+    " Гц": " Hz",
+})
 
 class InterfaceLanguage(QObject):
     def __init__(self, app):
@@ -1089,6 +1140,9 @@ class InterfaceLanguage(QObject):
         self._apply_text_property(widget, widget.toolTip, widget.setToolTip, 'tooltip')
         self._apply_text_property(widget, widget.statusTip, widget.setStatusTip, 'statustip')
         self._apply_text_property(widget, widget.whatsThis, widget.setWhatsThis, 'whatsthis')
+        if isinstance(widget, QAbstractSpinBox):
+            self._apply_text_property(widget, widget.suffix, widget.setSuffix, 'suffix')
+            self._apply_text_property(widget, widget.prefix, widget.setPrefix, 'prefix')
 
         if isinstance(widget, QTableWidget):
             old = widget.blockSignals(True)
@@ -1228,7 +1282,7 @@ class InterfaceLanguage(QObject):
         if event_type == QEvent.Type.Show:
             self.apply(obj)
         elif event_type == QEvent.Type.Paint and isinstance(
-                obj, (QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget, QTreeWidget, QComboBox, QTabWidget, QListWidget, QLineEdit, QPlainTextEdit)):
+                obj, (QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget, QTreeWidget, QComboBox, QTabWidget, QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox)):
             # QWidget text setters schedule a paint event. Translate before Qt
             # paints the new text so dynamic updates never show the source language.
             self.apply(obj)
