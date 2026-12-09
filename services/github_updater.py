@@ -217,3 +217,196 @@ def launch_installer(installer_path: str) -> None:
         if stream.read(2) != b"MZ":
             raise RuntimeError("Файл установки не является Windows EXE.")
     subprocess.Popen([str(path)], close_fds=True)
+
+
+class SelfUpdateWorker(QThread):
+    """Validate an update ZIP, stage only changed files, then apply after app exit."""
+
+    progress = Signal(int, str)
+    prepared = Signal()
+    failed = Signal(str)
+
+    def __init__(self, package_path: str, expected_sha256: str, target_version: str, parent=None):
+        super().__init__(parent)
+        self.package_path = Path(package_path)
+        self.expected_sha256 = str(expected_sha256 or "").strip().lower()
+        self.target_version = str(target_version)
+
+    @staticmethod
+    def _hash_file(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest().lower()
+
+    def run(self):
+        stage: Path | None = None
+        try:
+            if not getattr(sys, "frozen", False):
+                raise RuntimeError("Инкрементальная установка доступна только в установленной EXE-версии.")
+            install_dir = Path(sys.executable).resolve().parent
+            manifest_path = install_dir / "install_manifest.json"
+            if not manifest_path.is_file():
+                raise RuntimeError("Не найден install_manifest.json. Сначала запустите Setup.")
+            if not self.package_path.is_file():
+                raise RuntimeError("ZIP-пакет обновления не найден.")
+            if not re.fullmatch(r"[0-9a-f]{64}", self.expected_sha256):
+                raise RuntimeError("Некорректная контрольная сумма SHA-256.")
+
+            self.progress.emit(0, "Проверка SHA-256 ZIP-пакета…")
+            if self._hash_file(self.package_path) != self.expected_sha256:
+                raise RuntimeError("Контрольная сумма ZIP-пакета не совпала. Установка отменена.")
+
+            current_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            current_version = str(current_manifest.get("version", ""))
+            stage = Path(tempfile.mkdtemp(prefix="ahf_update_stage_"))
+
+            with zipfile.ZipFile(self.package_path, "r") as archive:
+                bad = archive.testzip()
+                if bad:
+                    raise RuntimeError(f"Повреждён ZIP-архив: {bad}.")
+                meta = json.loads(archive.read("update.json").decode("utf-8"))
+                new_manifest = json.loads(archive.read("install_manifest.json").decode("utf-8"))
+
+                if str(meta.get("to_version")) != self.target_version:
+                    raise RuntimeError("Версия в ZIP-пакете не совпадает с релизом.")
+                if str(new_manifest.get("version")) != self.target_version:
+                    raise RuntimeError("Версия install_manifest.json не совпадает с релизом.")
+
+                mode = meta.get("mode")
+                if mode == "patch" and str(meta.get("from_version")) != current_version:
+                    raise RuntimeError("Этот патч предназначен для другой установленной версии.")
+                if mode not in ("patch", "full"):
+                    raise RuntimeError("Неизвестный режим пакета обновления.")
+
+                manifest_files = {
+                    _safe_relative(item["path"]): item
+                    for item in new_manifest.get("files", [])
+                }
+                update_files = meta.get("files", [])
+                if mode == "full":
+                    included = {_safe_relative(item["path"]) for item in update_files}
+                    if included != set(manifest_files):
+                        raise RuntimeError("Полный пакет не содержит все файлы итогового manifest.")
+
+                total_count = max(1, len(update_files))
+                for index, item in enumerate(update_files, 1):
+                    relative = _safe_relative(item["path"])
+                    expected = manifest_files.get(relative)
+                    if expected is None:
+                        raise RuntimeError(f"Файл {relative} отсутствует в итоговом manifest.")
+                    if str(item.get("sha256", "")).lower() != str(expected.get("sha256", "")).lower():
+                        raise RuntimeError(f"SHA-256 {relative} в метаданных не совпадает с manifest.")
+                    try:
+                        info = archive.getinfo(f"files/{relative}")
+                    except KeyError as exc:
+                        raise RuntimeError(f"Файл {relative} отсутствует в ZIP-пакете.") from exc
+                    if info.file_size != int(expected.get("size", -1)):
+                        raise RuntimeError(f"Размер файла {relative} не совпадает с manifest.")
+
+                    destination = stage.joinpath("files", *PurePosixPath(relative).parts)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    digest = hashlib.sha256()
+                    with archive.open(info, "r") as source, destination.open("wb") as target:
+                        while True:
+                            chunk = source.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            target.write(chunk)
+                            digest.update(chunk)
+                    if digest.hexdigest().lower() != str(expected.get("sha256", "")).lower():
+                        raise RuntimeError(f"Контрольная сумма файла {relative} не совпадает.")
+                    percent = min(99, int(index * 100 / total_count))
+                    self.progress.emit(
+                        percent,
+                        f"Проверка и подготовка изменённых файлов: {index}/{len(update_files)}",
+                    )
+
+                deleted = [_safe_relative(x) for x in meta.get("deleted_files", [])]
+                if mode == "full":
+                    old_names = {
+                        _safe_relative(item["path"])
+                        for item in current_manifest.get("files", [])
+                    }
+                    deleted = sorted(old_names - set(manifest_files))
+                if set(deleted) & set(manifest_files):
+                    raise RuntimeError("Пакет одновременно удаляет и устанавливает один файл.")
+
+                (stage / "install_manifest.json").write_text(
+                    json.dumps(new_manifest, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+                (stage / "apply.json").write_text(
+                    json.dumps(
+                        {
+                            "files": [{"path": _safe_relative(item["path"])} for item in update_files],
+                            "deleted_files": deleted,
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    ),
+                    encoding="utf-8",
+                )
+
+            executable_name = Path(str(new_manifest.get("executable", ""))).name
+            if not executable_name or not (install_dir / executable_name).is_file():
+                raise RuntimeError("В установленной папке не найден основной EXE-файл.")
+
+            ps_lines = [
+                "param([int]$ParentPid,[string]$InstallDir,[string]$StageDir,[string]$ExeName)",
+                '$ErrorActionPreference = "Stop"',
+                "try {",
+                "    try { Wait-Process -Id $ParentPid -ErrorAction Stop } catch {}",
+                "    $root = [IO.Path]::GetFullPath($InstallDir)",
+                "    $installRoot = $root.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar",
+                "    $stageRoot = [IO.Path]::GetFullPath($StageDir)",
+                '    $filesRoot = [IO.Path]::GetFullPath((Join-Path $stageRoot "files"))',
+                "    $filesRoot = $filesRoot.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar",
+                '    $meta = Get-Content -LiteralPath (Join-Path $stageRoot "apply.json") -Raw | ConvertFrom-Json',
+                "    foreach ($relative in $meta.deleted_files) {",
+                "        $relativeWin = ([string]$relative).Replace('/', [string][char]92)",
+                "        $destination = [IO.Path]::GetFullPath((Join-Path $installRoot $relativeWin))",
+                "        if (!$destination.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe delete path' }",
+                "        if (Test-Path -LiteralPath $destination -PathType Leaf) { Remove-Item -LiteralPath $destination -Force }",
+                "    }",
+                "    foreach ($entry in $meta.files) {",
+                "        $relativeWin = ([string]$entry.path).Replace('/', [string][char]92)",
+                "        $source = [IO.Path]::GetFullPath((Join-Path $filesRoot $relativeWin))",
+                "        $destination = [IO.Path]::GetFullPath((Join-Path $installRoot $relativeWin))",
+                "        if (!$source.StartsWith($filesRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe source path' }",
+                "        if (!$destination.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe destination path' }",
+                "        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null",
+                "        Copy-Item -LiteralPath $source -Destination $destination -Force",
+                "    }",
+                '    Copy-Item -LiteralPath (Join-Path $stageRoot "install_manifest.json") -Destination (Join-Path $installRoot "install_manifest.json") -Force',
+                "    Start-Process -FilePath (Join-Path $installRoot $ExeName) -WorkingDirectory $installRoot",
+                "} catch {",
+                "    $message = 'Не удалось завершить обновление AHF Control: ' + $_.Exception.Message",
+                "    $log = Join-Path $env:TEMP 'AHF-Control-Update-Error.log'",
+                "    Set-Content -LiteralPath $log -Value $message -Encoding UTF8",
+                "    try { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show($message + [Environment]::NewLine + 'Журнал: ' + $log, 'Обновление AHF Control') | Out-Null } catch {}",
+                "}",
+            ]
+            script = stage / "apply_update.ps1"
+            script.write_text("\r\n".join(ps_lines), encoding="utf-8-sig")
+
+            self.progress.emit(-1, "Ожидание закрытия AHF Control для замены изменённых файлов…")
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.Popen(
+                [
+                    "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", str(script),
+                    "-ParentPid", str(os.getpid()),
+                    "-InstallDir", str(install_dir),
+                    "-StageDir", str(stage),
+                    "-ExeName", executable_name,
+                ],
+                creationflags=flags,
+                close_fds=True,
+            )
+            self.prepared.emit()
+        except Exception as exc:
+            if stage is not None:
+                shutil.rmtree(stage, ignore_errors=True)
+            self.failed.emit(str(exc))
