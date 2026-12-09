@@ -1620,23 +1620,19 @@ class ConnectionWindow(QMainWindow):
         profile_buttons.addWidget(self.profile_save_button)
         profile_buttons.addWidget(self.profile_load_button)
         profile_buttons.addStretch(1)
-        self.register_language_button = QPushButton("RU / EN")
-        self.register_language_button.setMinimumWidth(100)
-        self.register_language_button.clicked.connect(lambda: self._change_register_language("en" if self._register_language == "ru" else "ru"))
-        profile_buttons.addWidget(self.register_language_button)
         from PySide6.QtWidgets import QApplication
         language_manager = QApplication.instance().interface_language
-        self.interface_language_combo = QComboBox()
-        self.interface_language_combo.addItem("Русский", "ru")
-        self.interface_language_combo.addItem("English", "en")
-        self.interface_language_combo.setCurrentIndex(1 if language_manager.language == "en" else 0)
-        def change_interface_language(index):
-            language = self.interface_language_combo.itemData(index)
-            language_manager.change(language)
-            self._change_register_language(language)
-        self.interface_language_combo.currentIndexChanged.connect(change_interface_language)
-        profile_buttons.addWidget(label("Язык интерфейса / Interface language"))
-        profile_buttons.addWidget(self.interface_language_combo)
+        self._register_language = language_manager.language
+        self.settings.setValue("ui/register_language", self._register_language)
+        self.register_language_button = QPushButton("EN → RU" if self._register_language == "en" else "RU → EN")
+        self.register_language_button.setMinimumWidth(100)
+        self.register_language_button.setToolTip(
+            "Текущий язык: English. Переключить на Русский"
+            if self._register_language == "en"
+            else "Current language: Русский. Switch to English"
+        )
+        self.register_language_button.clicked.connect(self._toggle_interface_language)
+        profile_buttons.addWidget(self.register_language_button)
 
         profile_actions.addLayout(profile_buttons)
         self.profile_status = label("")
@@ -4582,6 +4578,16 @@ class ConnectionWindow(QMainWindow):
             QMessageBox.warning(self, "Diagnostic capture", str(exc)); return
         self.diagnostic_label.setText("Ожидание запуска / Waiting for OFF → ON")
         self.worker._work_available.set()
+
+    def _toggle_interface_language(self):
+        app = QApplication.instance()
+        language_manager = getattr(app, "interface_language", None)
+        if language_manager is None:
+            QMessageBox.warning(self, "Язык интерфейса", "Менеджер языков интерфейса не инициализирован.")
+            return
+        target_language = "ru" if language_manager.language == "en" else "en"
+        language_manager.change(target_language)
+        self._change_register_language(target_language)
 
     def _change_register_language(self, language):
         self._register_language = language
