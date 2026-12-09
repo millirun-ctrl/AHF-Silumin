@@ -1108,6 +1108,11 @@ class InterfaceLanguage(QObject):
         exact = TRANSLATIONS.get(value)
         if exact is not None:
             return exact
+        # Multiline confirmations and diagnostic summaries are assembled from
+        # separate source strings. Translate each line independently so every
+        # line-level entry and formatted template is applied consistently.
+        if "\\n" in value:
+            return "\\n".join(self.translate(line) for line in value.split("\\n"))
 
         # Translate formatted messages after their runtime values have been inserted.
         for prefix, target, pattern in self._template_translations:
