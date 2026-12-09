@@ -708,7 +708,7 @@ class MultiSignalWaveformCanvas(QWidget):
                     path.lineTo(x, y)
             painter.setPen(QPen(self.COLORS[slot], 1.5))
             painter.drawPath(path)
-            description = OSCILLOSCOPE_CHANNELS[key]["phase"] if self.compact else OSCILLOSCOPE_CHANNELS[key]["label"]
+            description = _tr(OSCILLOSCOPE_CHANNELS[key]["phase"] if self.compact else OSCILLOSCOPE_CHANNELS[key]["label"])
             if meta.get("error"):
                 suffix = _tr(" · ошибка чтения")
             elif meta.get("received_at"):
@@ -727,7 +727,7 @@ class MultiSignalWaveformCanvas(QWidget):
         if not visible and self.engineering_mode:
             painter.setPen(QColor("#9fb0c5"))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter,
-                             "Выберите до трёх сигналов и подключитесь к AHF для чтения осциллограмм.")
+                             _tr("Выберите до трёх сигналов и подключитесь к AHF для чтения осциллограмм."))
         painter.end()
 
 
