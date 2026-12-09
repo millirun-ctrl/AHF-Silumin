@@ -1,4 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
+# One-folder PyInstaller build.
+# noarchive=True stores Python bytecode as individual .pyc files in the output folder,
+# allowing later releases to replace only modules that actually changed.
 from PyInstaller.utils.hooks import collect_submodules
 
 block_cipher = None
@@ -18,7 +21,7 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=[],
-    noarchive=False,
+    noarchive=True,
     optimize=0,
 )
 
@@ -27,9 +30,8 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
     a.scripts,
-    a.binaries,
-    a.datas,
     [],
+    exclude_binaries=True,
     name='Silumin-Vostok_AHF_Control',
     debug=False,
     bootloader_ignore_signals=False,
@@ -44,4 +46,14 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon='ui/assets/silumin_vostok.ico',
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name='Silumin-Vostok_AHF_Control',
 )
