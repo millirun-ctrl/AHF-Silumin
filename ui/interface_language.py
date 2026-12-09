@@ -1086,8 +1086,8 @@ FRAGMENT_TRANSLATIONS.update({
 class InterfaceLanguage(QObject):
     def __init__(self, app):
         super().__init__(app)
-        self.settings = QSettings('Sinexcel AHF Control','Sinexcel AHF Control')
-        self.language = str(self.settings.value('ui/interface_language','ru'))
+        self.settings = QSettings('Sinexcel AHF Control', 'Sinexcel AHF Control')
+        self.language = str(self.settings.value('ui/interface_language', 'ru'))
         self._template_translations = []
         for source, target in TRANSLATIONS.items():
             if '{' not in source or source.count('{') != target.count('{'):
@@ -1097,46 +1097,62 @@ class InterfaceLanguage(QObject):
             for placeholder in placeholders:
                 pattern = pattern.replace(re.escape(placeholder), '(.+?)', 1)
             prefix = source.split('{', 1)[0]
-            if prefix:
-                self._template_translations.append((prefix, target, re.compile('^' + pattern + '        # Translations are applied event-driven (Show/Paint), not by polling
-        # every visible widget. Polling caused dynamic labels to flash in Russian
-        # for up to 400 ms before the next refresh pass.
+            self._template_translations.append(
+                (prefix, target, re.compile('^' + pattern + '$', re.DOTALL))
+            )
+        app.installEventFilter(self)
+
     def translate(self, value):
         if self.language != 'en' or not isinstance(value, str):
             return value
         exact = TRANSLATIONS.get(value)
         if exact is not None:
             return exact
-        # Match complete source templates after their f-string placeholders have
-        # been rendered. This covers live Modbus status messages with values.
+
+        # Translate formatted messages after their runtime values have been inserted.
         for prefix, target, pattern in self._template_translations:
-            if prefix not in value:
+            if prefix and prefix not in value:
                 continue
             match = pattern.fullmatch(value)
             if match:
                 values = iter(match.groups())
                 return re.sub(r'\{[^{}]*\}', lambda _m: next(values, ''), target)
-        # Apply only deliberate UI phrase fragments; register addresses, mode
-        # identifiers and numeric Modbus values are left untouched.
+
+        # Phrase fragments cover messages assembled from several Python strings.
         unit_fragments = {" сек.", " с", " мин", " мс", " МБ", " А", " В", " Гц"}
         for key in sorted(FRAGMENT_TRANSLATIONS, key=len, reverse=True):
             if key not in value:
                 continue
             if key in unit_fragments:
-                # Translate units only when they follow a numeric value. This
-                # avoids turning the Russian preposition "с" into "s".
-                pattern = r"(?<=\\d)" + re.escape(key) + r"(?=$|[^A-Za-zА-Яа-яЁё])"
+                # A unit is translated only when it follows a numeric value,
+                # so the Russian preposition "с" is not changed to "s".
+                pattern = r'(?<=\d)' + re.escape(key) + r'(?=$|[^A-Za-zА-Яа-яЁё])'
                 value = re.sub(pattern, FRAGMENT_TRANSLATIONS[key], value)
             else:
                 value = value.replace(key, FRAGMENT_TRANSLATIONS[key])
-        # Previously supported live fragments remain for backward compatibility.
-        for key in ('Ток фильтра', 'Фильтр: ', 'РАБОТАЕТ', 'ОСТАНОВЛЕН', 'Обновлено: ', 'Очередь: ', 'начало измерений; в очереди', ' | задание ', ' | ошибка ', ' | точки ', ', ток ', ', средний ', 'исходное', 'номинал', ' А', 'Данные вкладки «Настройка фильтра»', 'обновлены', 'точек', 'обнуление НЕ подтверждено', 'Comp. Rate = 0% подтверждено'):
-            replacement = TRANSLATIONS.get(key, {' | задание ':' | target ', ' | ошибка ':' | error ', ' | точки ':' | points '}.get(key,key))
-            value = value.replace(key,replacement)
+
+        # Legacy live-status fragments retained for compatibility.
+        for key in (
+            'Ток фильтра', 'Фильтр: ', 'РАБОТАЕТ', 'ОСТАНОВЛЕН', 'Обновлено: ',
+            'Очередь: ', 'начало измерений; в очереди', ' | задание ', ' | ошибка ',
+            ' | точки ', ', ток ', ', средний ', 'исходное', 'номинал',
+            'Данные вкладки «Настройка фильтра»', 'обновлены', 'точек',
+            'обнуление НЕ подтверждено', 'Comp. Rate = 0% подтверждено'
+        ):
+            replacement = TRANSLATIONS.get(
+                key,
+                {' | задание ': ' | target ', ' | ошибка ': ' | error ',
+                 ' | точки ': ' | points '}.get(key, key)
+            )
+            value = value.replace(key, replacement)
         return value
+
     def refresh_visible(self):
+        # Kept as a manual refresh hook for callers; no timer polls the UI.
         for widget in QApplication.allWidgets():
-            if widget.isVisible(): self.apply(widget)
+            if widget.isVisible():
+                self.apply(widget)
+
     def _apply_text_property(self, widget, getter, setter, suffix):
         current = getter()
         if current is None:
@@ -1153,12 +1169,24 @@ class InterfaceLanguage(QObject):
         if current != target:
             setter(target)
 
+    def _translate_item_text(self, item, getter, setter, data_getter, data_setter):
+        current = getter()
+        original = data_getter(400)
+        previous = data_getter(401)
+        if original is None or current != previous:
+            original = current
+        target = self.translate(original) if self.language == 'en' else original
+        data_setter(400, original)
+        data_setter(401, target)
+        if current != target:
+            setter(target)
+
     def apply(self, widget):
-        # Tooltips and auxiliary help text are part of the UI and must follow
-        # the selected language just like visible labels.
+        # Translate tooltips and help text for every QWidget.
         self._apply_text_property(widget, widget.toolTip, widget.setToolTip, 'tooltip')
         self._apply_text_property(widget, widget.statusTip, widget.setStatusTip, 'statustip')
         self._apply_text_property(widget, widget.whatsThis, widget.setWhatsThis, 'whatsthis')
+
         if isinstance(widget, QAbstractSpinBox):
             self._apply_text_property(widget, widget.suffix, widget.setSuffix, 'suffix')
             self._apply_text_property(widget, widget.prefix, widget.setPrefix, 'prefix')
@@ -1167,17 +1195,18 @@ class InterfaceLanguage(QObject):
             old = widget.blockSignals(True)
             try:
                 for col in range(widget.columnCount()):
-                    item = widget.horizontalHeaderItem(col)
-                    if item is not None:
-                        original = item.data(400)
-                        previous = item.data(401)
-                        if original is None or item.text() != previous:
-                            original = item.text()
+                    header = widget.horizontalHeaderItem(col)
+                    if header is not None:
+                        original = header.data(400)
+                        previous = header.data(401)
+                        current = header.text()
+                        if original is None or current != previous:
+                            original = current
                         target = self.translate(original) if self.language == 'en' else original
-                        item.setData(400, original)
-                        item.setData(401, target)
-                        if item.text() != target:
-                            item.setText(target)
+                        header.setData(400, original)
+                        header.setData(401, target)
+                        if current != target:
+                            header.setText(target)
                 for row in range(widget.rowCount()):
                     for col in range(widget.columnCount()):
                         item = widget.item(row, col)
@@ -1185,12 +1214,13 @@ class InterfaceLanguage(QObject):
                             continue
                         original = item.data(400)
                         previous = item.data(401)
-                        if original is None or item.text() != previous:
-                            original = item.text()
+                        current = item.text()
+                        if original is None or current != previous:
+                            original = current
                         target = self.translate(original) if self.language == 'en' else original
                         item.setData(400, original)
                         item.setData(401, target)
-                        if item.text() != target:
+                        if current != target:
                             item.setText(target)
             finally:
                 widget.blockSignals(old)
@@ -1204,12 +1234,13 @@ class InterfaceLanguage(QObject):
                     for col in range(widget.columnCount()):
                         original = header.data(col, 400)
                         previous = header.data(col, 401)
-                        if original is None or header.text(col) != previous:
-                            original = header.text(col)
+                        current = header.text(col)
+                        if original is None or current != previous:
+                            original = current
                         target = self.translate(original) if self.language == 'en' else original
                         header.setData(col, 400, original)
                         header.setData(col, 401, target)
-                        if header.text(col) != target:
+                        if current != target:
                             header.setText(col, target)
                 stack = [widget.topLevelItem(i) for i in range(widget.topLevelItemCount())]
                 while stack:
@@ -1217,12 +1248,13 @@ class InterfaceLanguage(QObject):
                     for col in range(widget.columnCount()):
                         original = item.data(col, 400)
                         previous = item.data(col, 401)
-                        if original is None or item.text(col) != previous:
-                            original = item.text(col)
+                        current = item.text(col)
+                        if original is None or current != previous:
+                            original = current
                         target = self.translate(original) if self.language == 'en' else original
                         item.setData(col, 400, original)
                         item.setData(col, 401, target)
-                        if item.text(col) != target:
+                        if current != target:
                             item.setText(col, target)
                     stack.extend(item.child(i) for i in range(item.childCount()))
             finally:
@@ -1233,9 +1265,9 @@ class InterfaceLanguage(QObject):
             old = widget.blockSignals(True)
             try:
                 for index in range(widget.count()):
+                    current = widget.itemText(index)
                     original = widget.itemData(index, 400)
                     previous = widget.itemData(index, 401)
-                    current = widget.itemText(index)
                     if original is None or current != previous:
                         original = current
                     target = self.translate(original) if self.language == 'en' else original
@@ -1250,15 +1282,15 @@ class InterfaceLanguage(QObject):
         if isinstance(widget, QTabWidget):
             bar = widget.tabBar()
             for index in range(widget.count()):
-                data = bar.tabData(index)
                 current = widget.tabText(index)
-                if not isinstance(data, dict):
-                    data = {'source': current, 'display': None}
-                elif current != data.get('display'):
-                    data['source'] = current
-                target = self.translate(data['source']) if self.language == 'en' else data['source']
-                data['display'] = target
-                bar.setTabData(index, data)
+                stored = bar.tabData(index)
+                if not isinstance(stored, dict):
+                    stored = {'source': current, 'display': None}
+                elif current != stored.get('display'):
+                    stored['source'] = current
+                target = self.translate(stored['source']) if self.language == 'en' else stored['source']
+                stored['display'] = target
+                bar.setTabData(index, stored)
                 if current != target:
                     widget.setTabText(index, target)
             return
@@ -1268,9 +1300,9 @@ class InterfaceLanguage(QObject):
             try:
                 for index in range(widget.count()):
                     item = widget.item(index)
+                    current = item.text()
                     original = item.data(400)
                     previous = item.data(401)
-                    current = item.text()
                     if original is None or current != previous:
                         original = current
                     target = self.translate(original) if self.language == 'en' else original
@@ -1283,9 +1315,13 @@ class InterfaceLanguage(QObject):
             return
 
         if isinstance(widget, QLineEdit):
-            self._apply_text_property(widget, widget.placeholderText, widget.setPlaceholderText, 'placeholder')
+            self._apply_text_property(
+                widget, widget.placeholderText, widget.setPlaceholderText, 'placeholder'
+            )
         elif isinstance(widget, QPlainTextEdit):
-            self._apply_text_property(widget, widget.placeholderText, widget.setPlaceholderText, 'placeholder')
+            self._apply_text_property(
+                widget, widget.placeholderText, widget.setPlaceholderText, 'placeholder'
+            )
 
         if isinstance(widget, (QLabel, QPushButton, QCheckBox)):
             getter, setter = widget.text, widget.setText
@@ -1296,207 +1332,25 @@ class InterfaceLanguage(QObject):
         else:
             return
         self._apply_text_property(widget, getter, setter, 'text')
+
     def eventFilter(self, obj, event):
         event_type = event.type()
         if event_type == QEvent.Type.Show:
             self.apply(obj)
         elif event_type == QEvent.Type.Paint and isinstance(
-                obj, (QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget, QTreeWidget, QComboBox, QTabWidget, QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox)):
-            # QWidget text setters schedule a paint event. Translate before Qt
-            # paints the new text so dynamic updates never show the source language.
+            obj, (
+                QLabel, QPushButton, QCheckBox, QGroupBox, QDialog,
+                QTableWidget, QTreeWidget, QComboBox, QTabWidget,
+                QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox
+            )
+        ):
+            # Translate before the newly set text is painted, preventing flicker.
             self.apply(obj)
         return False
+
     def change(self, language):
         self.language = language
-        self.settings.setValue('ui/interface_language',language)
-        self.settings.sync()
-        for widget in QApplication.allWidgets():
-            self.apply(widget)
-, re.DOTALL)))
-        app.installEventFilter(self)
-        # Translations are applied event-driven (Show/Paint), not by polling
-        # every visible widget. Polling caused dynamic labels to flash in Russian
-        # for up to 400 ms before the next refresh pass.
-    def translate(self, value):
-        if self.language != 'en': return value
-        if value in TRANSLATIONS: return TRANSLATIONS[value]
-        # Only explicit presentation fragments, never operational identifiers.
-        for key in ('Ток фильтра', 'Фильтр: ', 'РАБОТАЕТ', 'ОСТАНОВЛЕН', 'Обновлено: ', 'Очередь: ', 'начало измерений; в очереди', ' | задание ', ' | ошибка ', ' | точки ', ', ток ', ', средний ', 'исходное', 'номинал', ' А', 'Данные вкладки «Настройка фильтра»', 'обновлены', 'точек', 'обнуление НЕ подтверждено', 'Comp. Rate = 0% подтверждено'):
-            replacement = TRANSLATIONS.get(key, {' | задание ':' | target ', ' | ошибка ':' | error ', ' | точки ':' | points '}.get(key,key))
-            value = value.replace(key,replacement)
-        return value
-    def refresh_visible(self):
-        for widget in QApplication.allWidgets():
-            if widget.isVisible(): self.apply(widget)
-    def _apply_text_property(self, widget, getter, setter, suffix):
-        current = getter()
-        if current is None:
-            return
-        original_key = f'_interface_{suffix}_source'
-        display_key = f'_interface_{suffix}_display'
-        original = widget.property(original_key)
-        previous = widget.property(display_key)
-        if original is None or current != previous:
-            original = current
-        target = self.translate(original) if self.language == 'en' else original
-        widget.setProperty(original_key, original)
-        widget.setProperty(display_key, target)
-        if current != target:
-            setter(target)
-
-    def apply(self, widget):
-        # Tooltips and auxiliary help text are part of the UI and must follow
-        # the selected language just like visible labels.
-        self._apply_text_property(widget, widget.toolTip, widget.setToolTip, 'tooltip')
-        self._apply_text_property(widget, widget.statusTip, widget.setStatusTip, 'statustip')
-        self._apply_text_property(widget, widget.whatsThis, widget.setWhatsThis, 'whatsthis')
-
-        if isinstance(widget, QTableWidget):
-            old = widget.blockSignals(True)
-            try:
-                for col in range(widget.columnCount()):
-                    item = widget.horizontalHeaderItem(col)
-                    if item is not None:
-                        original = item.data(400)
-                        previous = item.data(401)
-                        if original is None or item.text() != previous:
-                            original = item.text()
-                        target = self.translate(original) if self.language == 'en' else original
-                        item.setData(400, original)
-                        item.setData(401, target)
-                        if item.text() != target:
-                            item.setText(target)
-                for row in range(widget.rowCount()):
-                    for col in range(widget.columnCount()):
-                        item = widget.item(row, col)
-                        if item is None:
-                            continue
-                        original = item.data(400)
-                        previous = item.data(401)
-                        if original is None or item.text() != previous:
-                            original = item.text()
-                        target = self.translate(original) if self.language == 'en' else original
-                        item.setData(400, original)
-                        item.setData(401, target)
-                        if item.text() != target:
-                            item.setText(target)
-            finally:
-                widget.blockSignals(old)
-            return
-
-        if isinstance(widget, QTreeWidget):
-            old = widget.blockSignals(True)
-            try:
-                header = widget.headerItem()
-                if header is not None:
-                    for col in range(widget.columnCount()):
-                        original = header.data(col, 400)
-                        previous = header.data(col, 401)
-                        if original is None or header.text(col) != previous:
-                            original = header.text(col)
-                        target = self.translate(original) if self.language == 'en' else original
-                        header.setData(col, 400, original)
-                        header.setData(col, 401, target)
-                        if header.text(col) != target:
-                            header.setText(col, target)
-                stack = [widget.topLevelItem(i) for i in range(widget.topLevelItemCount())]
-                while stack:
-                    item = stack.pop()
-                    for col in range(widget.columnCount()):
-                        original = item.data(col, 400)
-                        previous = item.data(col, 401)
-                        if original is None or item.text(col) != previous:
-                            original = item.text(col)
-                        target = self.translate(original) if self.language == 'en' else original
-                        item.setData(col, 400, original)
-                        item.setData(col, 401, target)
-                        if item.text(col) != target:
-                            item.setText(col, target)
-                    stack.extend(item.child(i) for i in range(item.childCount()))
-            finally:
-                widget.blockSignals(old)
-            return
-
-        if isinstance(widget, QComboBox):
-            old = widget.blockSignals(True)
-            try:
-                for index in range(widget.count()):
-                    original = widget.itemData(index, 400)
-                    previous = widget.itemData(index, 401)
-                    current = widget.itemText(index)
-                    if original is None or current != previous:
-                        original = current
-                    target = self.translate(original) if self.language == 'en' else original
-                    widget.setItemData(index, original, 400)
-                    widget.setItemData(index, target, 401)
-                    if current != target:
-                        widget.setItemText(index, target)
-            finally:
-                widget.blockSignals(old)
-            return
-
-        if isinstance(widget, QTabWidget):
-            bar = widget.tabBar()
-            for index in range(widget.count()):
-                data = bar.tabData(index)
-                current = widget.tabText(index)
-                if not isinstance(data, dict):
-                    data = {'source': current, 'display': None}
-                elif current != data.get('display'):
-                    data['source'] = current
-                target = self.translate(data['source']) if self.language == 'en' else data['source']
-                data['display'] = target
-                bar.setTabData(index, data)
-                if current != target:
-                    widget.setTabText(index, target)
-            return
-
-        if isinstance(widget, QListWidget):
-            old = widget.blockSignals(True)
-            try:
-                for index in range(widget.count()):
-                    item = widget.item(index)
-                    original = item.data(400)
-                    previous = item.data(401)
-                    current = item.text()
-                    if original is None or current != previous:
-                        original = current
-                    target = self.translate(original) if self.language == 'en' else original
-                    item.setData(400, original)
-                    item.setData(401, target)
-                    if current != target:
-                        item.setText(target)
-            finally:
-                widget.blockSignals(old)
-            return
-
-        if isinstance(widget, QLineEdit):
-            self._apply_text_property(widget, widget.placeholderText, widget.setPlaceholderText, 'placeholder')
-        elif isinstance(widget, QPlainTextEdit):
-            self._apply_text_property(widget, widget.placeholderText, widget.setPlaceholderText, 'placeholder')
-
-        if isinstance(widget, (QLabel, QPushButton, QCheckBox)):
-            getter, setter = widget.text, widget.setText
-        elif isinstance(widget, QGroupBox):
-            getter, setter = widget.title, widget.setTitle
-        elif isinstance(widget, QDialog):
-            getter, setter = widget.windowTitle, widget.setWindowTitle
-        else:
-            return
-        self._apply_text_property(widget, getter, setter, 'text')
-    def eventFilter(self, obj, event):
-        event_type = event.type()
-        if event_type == QEvent.Type.Show:
-            self.apply(obj)
-        elif event_type == QEvent.Type.Paint and isinstance(
-                obj, (QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget)):
-            # QWidget text setters schedule a paint event. Translate before Qt
-            # paints the new text so dynamic updates never show the source language.
-            self.apply(obj)
-        return False
-    def change(self, language):
-        self.language = language
-        self.settings.setValue('ui/interface_language',language)
+        self.settings.setValue('ui/interface_language', language)
         self.settings.sync()
         for widget in QApplication.allWidgets():
             self.apply(widget)
