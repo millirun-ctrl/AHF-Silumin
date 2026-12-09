@@ -727,12 +727,14 @@ class ThdiTrendCanvas(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        language_manager = getattr(QApplication.instance(), "interface_language", None)
+        tr = language_manager.translate if language_manager is not None else (lambda value: value)
         rect = self.rect()
         left, right, top, bottom = 42, rect.width() - 14, 16, rect.height() - 24
         if len(self.grid_values) < 2:
             painter.setPen(QColor("#9fb0c5"))
             message = "Ожидание данных Modbus TCP" if not self.grid_values else "Сбор данных для тренда…"
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, message)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, tr(message))
             return
 
         combined = self.grid_values + self.load_values
@@ -766,8 +768,8 @@ class ThdiTrendCanvas(QWidget):
         draw_series(self.grid_values, self.GRID_COLOR)
         draw_series(self.load_values, self.LOAD_COLOR)
         painter.setPen(QColor("#9fb0c5"))
-        painter.drawText(left, rect.height() - 4, "Старые данные")
-        painter.drawText(right - 52, rect.height() - 4, "Сейчас")
+        painter.drawText(left, rect.height() - 4, tr("Старые данные"))
+        painter.drawText(right - 52, rect.height() - 4, tr("Сейчас"))
 
 
 class ConnectionWindow(QMainWindow):
