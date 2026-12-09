@@ -1,4 +1,5 @@
 import re
+from PySide6.QtWidgets import QApplication
 NAMES = dict(line.split('|',1) for line in '''Initialize flag|Признак инициализации
 Running status|Состояние работы
 Reserved|Резервный
@@ -102,7 +103,13 @@ Inductance Current Calibration|Калибровка тока дросселя
 CT Current Calibration|Калибровка тока ТТ
 Inverter Current Calibration|Калибровка тока инвертора
 phase angle offset|Смещение фазового угла'''.splitlines())
+def _english_interface():
+    app = QApplication.instance()
+    manager = getattr(app, 'interface_language', None) if app is not None else None
+    return getattr(manager, 'language', 'ru') == 'en'
+
 def name_ru(s):
+    if _english_interface(): return s
     if s in NAMES: return NAMES[s]
     m=re.fullmatch(r'(\d+)th Harmonic (phase angle offset|Comp degree)',s)
     if m: return ('Смещение угла' if m[2]=='phase angle offset' else 'Степень компенсации')+' гармоники H'+m[1]
@@ -121,4 +128,5 @@ def name_ru(s):
     return s
 
 def detail_ru(s):
+    if _english_interface(): return s
     return re.sub(r'(?<!\w)('+ '|'.join(re.escape(k) for k in sorted(TERMS,key=len,reverse=True))+r')(?!\w)',lambda m:TERMS[m[0]],s)
