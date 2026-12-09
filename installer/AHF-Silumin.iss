@@ -1,7 +1,7 @@
 ; Inno Setup installer for Silumin-Vostok AHF Control.
 ; Compile with: ISCC.exe /DAppVersion=1.8.26 installer\AHF-Silumin.iss
 #ifndef AppVersion
-  #define AppVersion "1.8.26"
+  #define AppVersion "1.8.30"
 #endif
 
 #define AppName "Silumin-Vostok AHF Control"
@@ -38,8 +38,16 @@ VersionInfoDescription=Silumin-Vostok AHF Control Setup
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
+[CustomMessages]
+english.CreateDesktopIcon=Create a desktop shortcut
+russian.CreateDesktopIcon=Создать ярлык на рабочем столе
+english.AdditionalShortcuts=Additional shortcuts:
+russian.AdditionalShortcuts=Дополнительные ярлыки:
+english.LaunchApp=Launch Silumin-Vostok AHF Control
+russian.LaunchApp=Запустить Silumin-Vostok AHF Control
+
 [Tasks]
-Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные ярлыки:"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalShortcuts}"
 
 [Files]
 Source: "..\dist\Silumin-Vostok_AHF_Control\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -49,4 +57,4 @@ Name: "{autoprograms}\Silumin-Vostok AHF Control"; Filename: "{app}\{#AppExe}"; 
 Name: "{autodesktop}\Silumin-Vostok AHF Control"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Запустить Silumin-Vostok AHF Control"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchApp}"; Flags: postinstall nowait skipifsilent
