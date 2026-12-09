@@ -1,12 +1,12 @@
 @echo off
 setlocal EnableExtensions
-title Sinexcel AHF Monitor v1.8.20
+title Silumin-Vostok AHF Control
 cd /d "%~dp0"
 
 echo ==========================================
-echo   Sinexcel AHF Monitor v1.8.20
+echo   Silumin-Vostok AHF Control
 echo ==========================================
- echo.
+echo.
 
 set "PYTHON_CMD="
 where py >nul 2>nul

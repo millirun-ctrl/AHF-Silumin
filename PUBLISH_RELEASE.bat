@@ -11,7 +11,7 @@ if errorlevel 1 (
 )
 
 echo.
-set /p VERSION=Enter the new version (example 1.8.21):
+set /p VERSION=Enter the new version (example 1.8.33):
 if "%VERSION%"=="" goto invalid
 
 echo.
@@ -20,16 +20,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\set_version.ps
 if errorlevel 1 goto failed
 
 echo.
-echo Publishing source. GitHub Actions will then build the EXE, calculate SHA-256,
-echo and create or update the public Release v%VERSION% automatically.
+echo Publishing source. GitHub Actions will validate the project, build the EXE,
+echo calculate SHA-256, and publish the public Release v%VERSION%.
 call "%~dp0PUBLISH_TO_GITHUB.bat"
 if errorlevel 1 goto failed
 exit /b 0
 
 :invalid
-echo A version number is required. Use digits and dots, for example 1.8.21.
+echo A version number is required. Use digits and dots, for example 1.8.33.
 pause
 exit /b 1
+
 :failed
 echo Release preparation failed. Review the output and retry.
 pause

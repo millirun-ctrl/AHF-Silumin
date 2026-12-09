@@ -1,4 +1,4 @@
-"""Silumin-Vostok AHF Control — read-only Modbus TCP connection window."""
+"""Silumin-Vostok AHF Control — Modbus TCP monitoring and configuration application."""
 import sys
 import os
 import ctypes
