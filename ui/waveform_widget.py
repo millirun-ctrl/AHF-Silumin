@@ -17,6 +17,12 @@ from services.waveform_analysis import (OSCILLOSCOPE_CHANNELS, SAMPLES_PER_PHASE
                                         waveform_capture_span)
 
 
+def _tr(text: str) -> str:
+    app = QApplication.instance()
+    manager = getattr(app, "interface_language", None) if app is not None else None
+    return manager.translate(text) if manager is not None else text
+
+
 PHASES = ("L1", "L2", "L3")
 PHASE_COLORS = (QColor("#ffae36"), QColor("#49d18c"), QColor("#ff6868"))
 SIGNALS = {
@@ -125,7 +131,7 @@ class WaveformCanvas(QWidget):
         groups = self._visible_series()
         selected = SIGNALS.get(self.mode, SIGNALS["voltage"])
         painter.setPen(QColor("#d8e3ef"))
-        painter.drawText(12, 20, f"{selected[0]} · {selected[1]} · ось X: индекс отсчёта (0–127)")
+        painter.drawText(12, 20, f"{selected[0]} · {selected[1]} · {_tr('ось X: индекс отсчёта (0–127)')}")
         for index in range(6):
             y = rect.top() + rect.height() * index / 5
             painter.setPen(QPen(QColor(130, 153, 181, 50), 1))
@@ -162,10 +168,10 @@ class WaveformCanvas(QWidget):
 
         if not groups:
             painter.setPen(QColor("#9fb0c5"))
-            message = ("Блок осциллограммы заполнен нулями, но RMS-регистр показывает сигнал.\n"
-                       "Эти отсчёты не отображаются как достоверная осциллограмма."
-                       if self.frame else
-                       "Осциллограмма ещё не получена\nПодключитесь к фильтру и нажмите «Пуск» для чтения всех четырёх блоков.")
+            message = _tr("Блок осциллограммы заполнен нулями, но RMS-регистр показывает сигнал.\n"
+                          "Эти отсчёты не отображаются как достоверная осциллограмма."
+                          if self.frame else
+                          "Осциллограмма ещё не получена\nПодключитесь к фильтру и нажмите «Пуск» для чтения всех четырёх блоков.")
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter,
                              message)
         else:
@@ -201,9 +207,10 @@ class WaveformCanvas(QWidget):
                 painter.drawText(QPointF(x + 3, rect.top() + 15), f"C{index + 1}: {cursor:.1f}, {sample_value:.1f}")
             if len(self.cursor_samples) == 2:
                 painter.setPen(QColor("#f4bd4f"))
-                painter.drawText(QPointF(rect.left() + 8, rect.top() + 16),
-                                 f"Δ отсчётов: {abs(self.cursor_samples[1][0] - self.cursor_samples[0][0]):.1f} · "
-                                 f"Δ кода: {abs(self.cursor_samples[1][1] - self.cursor_samples[0][1]):.1f}")
+                sample_delta = abs(self.cursor_samples[1][0] - self.cursor_samples[0][0])
+                code_delta = abs(self.cursor_samples[1][1] - self.cursor_samples[0][1])
+                delta_text = f"{_tr('Δ samples:')} {sample_delta:.1f} · {_tr('Δ code:')} {code_delta:.1f}"
+                painter.drawText(QPointF(rect.left() + 8, rect.top() + 16), delta_text)
 
         legend_y = self.height() - 10
         x = 68
@@ -223,7 +230,7 @@ class WaveformCanvas(QWidget):
                 x += 66 if len(name) <= 7 else 76
         if self.compare_enabled and len(self.baselines) >= 2:
             x = min(x, max(70, self.width() - 150))
-            painter.setPen(QColor("#aab9cc")); painter.drawText(x, legend_y, "OFF: точечная · ON: сплошная")
+            painter.setPen(QColor("#aab9cc")); painter.drawText(x, legend_y, _tr("OFF: точечная · ON: сплошная"))
         painter.end()
 
     def _sample_at(self, x: float) -> float:
