@@ -16,6 +16,7 @@ on:
       - "communication/**"
       - "scripts/**"
       - "installer/**"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 concurrency:
