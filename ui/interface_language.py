@@ -1,5 +1,5 @@
 """Presentation-only translations. Operational text and combo data are untouched."""
-from PySide6.QtCore import QObject, QEvent, QSettings, QTimer
+from PySide6.QtCore import QObject, QEvent, QSettings
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget, QAbstractSpinBox, QMessageBox
 
 TRANSLATIONS = dict(line.split('|',1) for line in '''ГЛАВНОЕ МЕНЮ|MAIN MENU
@@ -117,9 +117,9 @@ class InterfaceLanguage(QObject):
         self.settings = QSettings('Sinexcel AHF Control','Sinexcel AHF Control')
         self.language = str(self.settings.value('ui/interface_language','ru'))
         app.installEventFilter(self)
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self.refresh_visible)
-        self.timer.start(400)
+        # Translations are applied event-driven (Show/Paint), not by polling
+        # every visible widget. Polling caused dynamic labels to flash in Russian
+        # for up to 400 ms before the next refresh pass.
     def translate(self, value):
         if self.language != 'en': return value
         if value in TRANSLATIONS: return TRANSLATIONS[value]
@@ -173,7 +173,13 @@ class InterfaceLanguage(QObject):
         if current != target:
             setter(target)
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.Type.Show:
+        event_type = event.type()
+        if event_type == QEvent.Type.Show:
+            self.apply(obj)
+        elif event_type == QEvent.Type.Paint and isinstance(
+                obj, (QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget)):
+            # QWidget text setters schedule a paint event. Translate before Qt
+            # paints the new text so dynamic updates never show the source language.
             self.apply(obj)
         return False
     def change(self, language):
