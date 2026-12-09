@@ -935,6 +935,12 @@ class ConnectionWindow(QMainWindow):
         self.power_button.setEnabled(ready)
         color = "#a62632" if actual is True else "#16834c" if actual is False else "#485568"
         self.power_button.setText("ОЖИДАНИЕ…" if self._power_pending else "ОТКЛЮЧИТЬ ФИЛЬТР" if actual is True else "ВКЛЮЧИТЬ ФИЛЬТР" if actual is False else "ФИЛЬТР: —")
+        # Apply the active UI language immediately after every dynamic state update.
+        # This prevents the 400 ms global translation refresh from showing Russian
+        # text briefly inside an English interface.
+        language_manager = getattr(QApplication.instance(), "interface_language", None)
+        if language_manager is not None:
+            language_manager.apply(self.power_button)
         self.power_button.setStyleSheet(
             f"QPushButton {{background:{color};color:white;font-weight:bold;padding:8px;border-radius:6px;border:1px solid {QColor(color).lighter(135).name()};}}"
             f"QPushButton:hover {{background:{QColor(color).lighter(115).name()};}}"
