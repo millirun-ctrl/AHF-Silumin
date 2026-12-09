@@ -841,8 +841,6 @@ TRANSLATIONS.update({
     "Не удалось открыть PDF": "Failed to open PDF",
     "Вкл.": "On",
     "Выкл.": "Off",
-    "ДО": "BEFORE",
-    "ПОСЛЕ": "AFTER",
     "Оборудование": "Equipment",
     "Модель": "Model",
     "Серийный номер": "Serial number",
@@ -954,6 +952,19 @@ TRANSLATIONS.update({
     "Обновление AHF Control": "AHF Control update"
 })
 
+
+
+# Standalone unit suffixes used by spin boxes and form fields.
+TRANSLATIONS.update({
+    " с": " s",
+    " сек.": " s",
+    " мин": " min",
+    " мс": " ms",
+    " МБ": " MB",
+    " А": " A",
+    " В": " V",
+    " Гц": " Hz"
+})
 
 # Additional translations for graph annotations and report headings.
 TRANSLATIONS.update({
@@ -1107,8 +1118,16 @@ class InterfaceLanguage(QObject):
                 return re.sub(r'\{[^{}]*\}', lambda _m: next(values, ''), target)
         # Apply only deliberate UI phrase fragments; register addresses, mode
         # identifiers and numeric Modbus values are left untouched.
+        unit_fragments = {" сек.", " с", " мин", " мс", " МБ", " А", " В", " Гц"}
         for key in sorted(FRAGMENT_TRANSLATIONS, key=len, reverse=True):
-            if key in value:
+            if key not in value:
+                continue
+            if key in unit_fragments:
+                # Translate units only when they follow a numeric value. This
+                # avoids turning the Russian preposition "с" into "s".
+                pattern = r"(?<=\\d)" + re.escape(key) + r"(?=$|[^A-Za-zА-Яа-яЁё])"
+                value = re.sub(pattern, FRAGMENT_TRANSLATIONS[key], value)
+            else:
                 value = value.replace(key, FRAGMENT_TRANSLATIONS[key])
         # Previously supported live fragments remain for backward compatibility.
         for key in ('Ток фильтра', 'Фильтр: ', 'РАБОТАЕТ', 'ОСТАНОВЛЕН', 'Обновлено: ', 'Очередь: ', 'начало измерений; в очереди', ' | задание ', ' | ошибка ', ' | точки ', ', ток ', ', средний ', 'исходное', 'номинал', ' А', 'Данные вкладки «Настройка фильтра»', 'обновлены', 'точек', 'обнуление НЕ подтверждено', 'Comp. Rate = 0% подтверждено'):
