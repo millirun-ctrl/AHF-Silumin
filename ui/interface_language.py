@@ -1,7 +1,7 @@
 """Presentation-only translations. Operational text and combo data are untouched."""
 from PySide6.QtCore import QObject, QEvent, QSettings
 import re
-from PySide6.QtWidgets import (QApplication, QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget, QTreeWidget, QComboBox, QTabWidget, QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox, QMessageBox)
+from PySide6.QtWidgets import (QApplication, QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget, QTreeWidget, QComboBox, QTabWidget, QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox, QAbstractItemView, QMessageBox)
 
 TRANSLATIONS = dict(line.split('|',1) for line in '''ГЛАВНОЕ МЕНЮ|MAIN MENU
 Состояние|Status
@@ -1341,11 +1341,17 @@ class InterfaceLanguage(QObject):
             obj, (
                 QLabel, QPushButton, QCheckBox, QGroupBox, QDialog,
                 QTableWidget, QTreeWidget, QComboBox, QTabWidget,
-                QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox
+                QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox,
+                QAbstractItemView
             )
         ):
             # Translate before the newly set text is painted, preventing flicker.
             self.apply(obj)
+        elif event_type == QEvent.Type.Paint:
+            # Item-view text is painted by the viewport child, not by the view.
+            parent = obj.parentWidget()
+            if isinstance(parent, QAbstractItemView):
+                self.apply(parent)
         return False
 
     def change(self, language):
@@ -1542,4 +1548,13 @@ TRANSLATIONS.update({
     "Декодирование RMS:": "RMS decoding:",
     "не определён": "not determined",
     "запрос не найден в диагностике": "request not found in diagnostics"
+})
+
+
+# Text painted directly by the trend chart.
+TRANSLATIONS.update({
+    "Ожидание данных Modbus TCP": "Waiting for Modbus TCP data",
+    "Сбор данных для тренда…": "Collecting trend data…",
+    "Старые данные": "Previous data",
+    "Сейчас": "Now"
 })
