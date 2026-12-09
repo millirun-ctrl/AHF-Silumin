@@ -63,12 +63,17 @@ def collect(client, selected, identity, stopped):
 def render(path, org, snapshots, selected, logo, harmonic_selection="all"):
     from PySide6.QtGui import QPdfWriter,QPainter,QPageSize,QPageLayout,QFont,QColor,QPen,QImage
     from PySide6.QtCore import QRectF,Qt
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance()
+    language_manager = getattr(app, "interface_language", None) if app is not None else None
+    def tr(value):
+        return language_manager.translate(str(value)) if language_manager is not None else str(value)
     pdf=QPdfWriter(path);pdf.setResolution(96);pdf.setPageSize(QPageSize(QPageSize.PageSizeId.A4));pdf.setPageOrientation(QPageLayout.Orientation.Landscape)
     p=QPainter(pdf)
     if not p.isActive():raise RuntimeError('Не удалось открыть PDF')
     W=pdf.width();H=pdf.height(); pages=[]; colors=['#c5a000','#159447','#df3434']
     def txt(x,y,s,size=10,color='#182b40'):
-        p.setFont(QFont('Arial',size));p.setPen(QColor(color));p.drawText(int(x),int(y),str(s))
+        p.setFont(QFont('Arial',size));p.setPen(QColor(color));p.drawText(int(x),int(y),tr(s))
     def fmt(v):return 'Нет данных' if v is None else ('Вкл.' if v else 'Выкл.') if isinstance(v,bool) else f'{v:.2f}' if isinstance(v,float) else str(v)
     def table(headers,rows,y=115):
         widths=[(W-60)/len(headers)]*len(headers)
@@ -78,7 +83,7 @@ def render(path, org, snapshots, selected, logo, harmonic_selection="all"):
             for j,v in enumerate(row):txt(x+3,y+i*21,fmt(v),9);x+=widths[j]
     def add(title,fn):pages.append((title,fn))
     for ix,d in enumerate(snapshots):
-        suffix=(' — '+('ДО' if ix==0 else 'ПОСЛЕ')) if len(snapshots)>1 else ''
+        suffix=(' — '+tr('ДО' if ix==0 else 'ПОСЛЕ')) if len(snapshots)>1 else ''
         if 'info' in selected or 'metrics' in selected:
             def overview(d=d):
                 y=105
