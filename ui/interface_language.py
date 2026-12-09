@@ -1,7 +1,7 @@
 """Presentation-only translations. Operational text and combo data are untouched."""
 from PySide6.QtCore import QObject, QEvent, QSettings
 import re
-from PySide6.QtWidgets import (QApplication, QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget, QTreeWidget, QComboBox, QTabWidget, QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox, QAbstractItemView, QMessageBox)
+from PySide6.QtWidgets import (QApplication, QLabel, QPushButton, QCheckBox, QGroupBox, QDialog, QTableWidget, QTreeWidget, QComboBox, QTabWidget, QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox, QAbstractItemView, QWidget, QMessageBox)
 
 TRANSLATIONS = dict(line.split('|',1) for line in '''ГЛАВНОЕ МЕНЮ|MAIN MENU
 Состояние|Status
@@ -1187,6 +1187,10 @@ class InterfaceLanguage(QObject):
             setter(target)
 
     def apply(self, widget):
+        # QApplication's global event filter may also receive QWindow events.
+        # Only QWidget instances expose the text/tooltip API used below.
+        if not isinstance(widget, QWidget):
+            return
         # Translate tooltips and help text for every QWidget.
         self._apply_text_property(widget, widget.toolTip, widget.setToolTip, 'tooltip')
         self._apply_text_property(widget, widget.statusTip, widget.setStatusTip, 'statustip')
@@ -1339,6 +1343,10 @@ class InterfaceLanguage(QObject):
         self._apply_text_property(widget, getter, setter, 'text')
 
     def eventFilter(self, obj, event):
+        # A global QApplication event filter sees both QWidget and QWindow
+        # objects. Ignore QGuiWindow/QWindow, which have no QWidget tooltip API.
+        if not isinstance(obj, QWidget):
+            return False
         event_type = event.type()
         if event_type == QEvent.Type.Show:
             self.apply(obj)
