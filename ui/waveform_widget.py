@@ -209,7 +209,7 @@ class WaveformCanvas(QWidget):
                 painter.setPen(QColor("#f4bd4f"))
                 sample_delta = abs(self.cursor_samples[1][0] - self.cursor_samples[0][0])
                 code_delta = abs(self.cursor_samples[1][1] - self.cursor_samples[0][1])
-                delta_text = f"{_tr('Δ samples:')} {sample_delta:.1f} · {_tr('Δ code:')} {code_delta:.1f}"
+                delta_text = f"{_tr('Δ отсчётов:')} {sample_delta:.1f} · {_tr('Δ кода:')} {code_delta:.1f}"
                 painter.drawText(QPointF(rect.left() + 8, rect.top() + 16), delta_text)
 
         legend_y = self.height() - 10
@@ -678,10 +678,10 @@ class MultiSignalWaveformCanvas(QWidget):
             painter.setPen(QColor("#92a7c0"))
             painter.drawText(QRectF(x - 25, rect.bottom() + 3, 50, 16), Qt.AlignmentFlag.AlignHCenter, label)
         painter.setPen(QColor("#c7d6e7"))
-        axis_label = ("Время, мс · Δt=0,3125 мс · 128 точек сохранены" if self.axis_mode == "time" else
-                      f"Электрические градусы · f={self.frequency_hz:g} Hz · 128 точек сохранены"
-                      if self.axis_mode == "degrees" and self.frequency_hz else
-                      "Индекс отсчёта (0–127) · сохранён полный буфер")
+        axis_label = _tr("Время, мс · Δt=0,3125 мс · 128 точек сохранены") if self.axis_mode == "time" else (
+            _tr(f"Электрические градусы · f={self.frequency_hz:g} Hz · 128 точек сохранены")
+            if self.axis_mode == "degrees" and self.frequency_hz else
+            _tr("Индекс отсчёта (0–127) · сохранён полный буфер"))
         if self.engineering_mode:
             painter.drawText(QRectF(64, self.height() - 18, rect.width(), 15),
                              Qt.AlignmentFlag.AlignHCenter, axis_label)
@@ -710,7 +710,7 @@ class MultiSignalWaveformCanvas(QWidget):
             painter.drawPath(path)
             description = OSCILLOSCOPE_CHANNELS[key]["phase"] if self.compact else OSCILLOSCOPE_CHANNELS[key]["label"]
             if meta.get("error"):
-                suffix = " · ошибка чтения"
+                suffix = _tr(" · ошибка чтения")
             elif meta.get("received_at"):
                 suffix = f" · {datetime.fromtimestamp(meta['received_at']).strftime('%H:%M:%S')}"
             else:
