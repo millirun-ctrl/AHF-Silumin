@@ -45,7 +45,7 @@ if errorlevel 1 goto branch_error
 echo [2/5] Checking source version...
 set "SOURCE_VERSION="
 set "REMOTE_VERSION="
-for /f "tokens=3 delims= " %%V in ('findstr /b "APP_VERSION" "%SOURCE_DIR%version.py"') do set "SOURCE_VERSION=%%~V"
+for /f "tokens=3 delims= " %%V in ('findstr /b "APP_VERSION" "%SOURCE_DIR%\version.py"') do set "SOURCE_VERSION=%%~V"
 for /f "tokens=3 delims= " %%V in ('findstr /b "APP_VERSION" "%WORKDIR%\version.py"') do set "REMOTE_VERSION=%%~V"
 set "SOURCE_VERSION=%SOURCE_VERSION:"=%"
 set "REMOTE_VERSION=%REMOTE_VERSION:"=%"

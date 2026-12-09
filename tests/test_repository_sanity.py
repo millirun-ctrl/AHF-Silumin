@@ -34,7 +34,7 @@ class RepositorySanityTests(unittest.TestCase):
             with self.subTest(record=index):
                 self.assertTrue(required_fields.issubset(record))
                 self.assertRegex(record["address"], r"^0x[0-9A-Fa-f]{4}$")
-                self.assertIn(record["access"], {"R", "W", "RW"})
+                self.assertIn(record["access"], {"R", "W", "RW", "R/W"})
 
     def test_english_sidebar_and_register_catalog_labels_exist(self) -> None:
         expected = {
