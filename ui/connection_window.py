@@ -21,10 +21,11 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDoubleSpinBox,
                                QMainWindow, QMessageBox, QPushButton, QSpinBox, QCheckBox,
                                QStackedWidget, QTableWidget, QTableWidgetItem,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget, QPlainTextEdit,
-                               QSizePolicy, QScrollArea, QCheckBox, QStyledItemDelegate, QStyle, QStyleOptionViewItem, QStyleOptionButton)
+                               QSizePolicy, QScrollArea, QCheckBox, QStyledItemDelegate, QStyle, QStyleOptionViewItem, QStyleOptionButton,
+                               QProgressBar)
 
 from services.connection_worker import ConnectionWorker
-from services.github_updater import GithubReleaseWorker, clear_saved_token, start_self_update
+from services.github_updater import GithubReleaseWorker, SelfUpdateWorker, clear_saved_token
 from version import APP_VERSION
 from services.profile_scope import profile_scope
 from services.filter_csv import read_csv, write_csv
@@ -4508,14 +4509,27 @@ class ConnectionWindow(QMainWindow):
         maintenance_row = QHBoxLayout()
         maintenance_row.addWidget(self._engineering_only(reset_button))
         interval_row.addStretch(1)
-        update_button = QPushButton("Проверить обновления")
-        update_button.clicked.connect(self._program_update)
-        maintenance_row.addWidget(update_button)
+        self.update_button = QPushButton("Проверить обновления")
+        self.update_button.clicked.connect(self._program_update)
+        maintenance_row.addWidget(self.update_button)
         self.update_status = label(f"Версия {APP_VERSION}")
         maintenance_row.addWidget(self.update_status, 1)
         maintenance_row.addStretch(1)
         col.addLayout(interval_row)
         col.addLayout(maintenance_row)
+        self.update_progress = QProgressBar()
+        self.update_progress.setRange(0, 100)
+        self.update_progress.setValue(0)
+        self.update_progress.setTextVisible(True)
+        self.update_progress.setFormat("%p%")
+        self.update_progress.setFixedHeight(17)
+        self.update_progress.setVisible(False)
+        self.update_progress.setStyleSheet(
+            "QProgressBar{background:#142134;border:1px solid #465a73;border-radius:5px;"
+            "color:#e8eef7;text-align:center;padding:1px;}"
+            "QProgressBar::chunk{background:#3185bd;border-radius:4px;}"
+        )
+        col.addWidget(self.update_progress)
         diagnostic_row = QHBoxLayout()
         self.diagnostic_button = QPushButton("Запись данных для автонастройки / Record tuning data")
         self.diagnostic_button.clicked.connect(self._start_diagnostic_capture)
@@ -4628,52 +4642,116 @@ class ConnectionWindow(QMainWindow):
     def _program_update(self):
         if getattr(self, "_updater_thread", None) is not None and self._updater_thread.isRunning():
             return
-        # Older versions stored a private-repository PAT. Releases are public now;
-        # delete the obsolete encrypted token file and make an anonymous request.
+        if getattr(self, "_install_worker", None) is not None and self._install_worker.isRunning():
+            return
         clear_saved_token()
+        self.update_button.setEnabled(False)
+        self.update_progress.setVisible(True)
+        self.update_progress.setRange(0, 0)
+        self.update_progress.setFormat("Проверка GitHub…")
         self.update_status.setText("Подключение к публичным обновлениям GitHub…")
         self._updater_thread = GithubReleaseWorker(APP_VERSION, self)
         self._updater_thread.progress.connect(self.update_status.setText)
+        self._updater_thread.download_progress.connect(self._github_download_progress)
         self._updater_thread.failed.connect(self._github_update_failed)
         self._updater_thread.succeeded.connect(self._github_update_result)
         self._updater_thread.start()
 
+    def _github_download_progress(self, downloaded: int, total: int):
+        if total > 0:
+            percent = max(0, min(100, int(downloaded * 100 / total)))
+            self.update_progress.setRange(0, 100)
+            self.update_progress.setValue(percent)
+            self.update_progress.setFormat(f"{percent}%")
+            self.update_status.setText(
+                f"Загрузка EXE: {downloaded / 1048576:.1f} / {total / 1048576:.1f} МБ"
+            )
+        else:
+            self.update_progress.setRange(0, 0)
+            self.update_progress.setFormat("Загрузка…")
+            self.update_status.setText(f"Получено {downloaded / 1048576:.1f} МБ…")
+
+    def _update_progress_stage(self, percent: int, message: str):
+        self.update_status.setText(message)
+        if percent < 0:
+            self.update_progress.setRange(0, 0)
+            self.update_progress.setFormat("Выполняется…")
+        else:
+            value = max(0, min(100, percent))
+            self.update_progress.setRange(0, 100)
+            self.update_progress.setValue(value)
+            self.update_progress.setFormat(f"{value}%")
+
     def _github_update_failed(self, message):
-        self.update_status.setText("Не удалось проверить обновления")
+        self.update_status.setText("Не удалось выполнить обновление")
+        self.update_progress.setVisible(False)
+        self.update_button.setEnabled(True)
         QMessageBox.warning(self, "Обновление программы", message)
 
     def _github_update_result(self, result):
         if not result.get("update"):
             self.update_status.setText(f"Установлена последняя версия {result.get('current', APP_VERSION)}")
-            QMessageBox.information(self, "Обновление программы",
-                                    f"Обновлений нет.\nТекущая версия: {result.get('current', APP_VERSION)}\nПоследняя версия GitHub: {result.get('latest', '—')}")
+            self.update_progress.setVisible(False)
+            self.update_button.setEnabled(True)
+            QMessageBox.information(
+                self, "Обновление программы",
+                f"Обновлений нет.\\nТекущая версия: {result.get('current', APP_VERSION)}"
+                f"\\nПоследняя версия GitHub: {result.get('latest', '—')}"
+            )
             return
-        self.update_status.setText(f"Доступна версия {result['latest']}")
+
+        self.update_progress.setRange(0, 100)
+        self.update_progress.setValue(100)
+        self.update_progress.setFormat("100%")
+        self.update_status.setText("Загрузка завершена · SHA-256 проверен")
+        size_mb = Path(result["path"]).stat().st_size / 1048576
         answer = QMessageBox.question(
             self, "Доступно обновление",
-            f"Доступна новая версия {result['latest']} (установлена {APP_VERSION}).\n\n"
-            f"Файл: {result.get('name', 'Windows EXE')}\nSHA-256 проверен.\n\n"
-            "Скачать и установить обновление сейчас?",
+            f"Доступна новая версия {result['latest']} (установлена {APP_VERSION}).\\n\\n"
+            f"Файл: {result.get('name', 'Windows EXE')}\\nРазмер: {size_mb:.1f} МБ\\n"
+            "SHA-256 проверен.\\n\\nУстановить обновление сейчас?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes)
+            QMessageBox.StandardButton.Yes,
+        )
         if answer != QMessageBox.StandardButton.Yes:
-            self.update_status.setText("Обновление отложено")
+            self.update_status.setText("Обновление загружено и проверено; установка отложена")
+            self.update_button.setEnabled(True)
             return
+
         try:
             if getattr(sys, "frozen", False):
-                start_self_update(result["path"])
-                QMessageBox.information(self, "Обновление программы",
-                                        "Обновление проверено. Программа закроется, заменит EXE и запустится снова.")
-                QApplication.quit()
+                self.update_status.setText("Подготовка установки…")
+                self.update_progress.setValue(0)
+                self._install_worker = SelfUpdateWorker(result["path"], result["sha256"], self)
+                self._install_worker.progress.connect(self._update_progress_stage)
+                self._install_worker.prepared.connect(self._self_update_prepared)
+                self._install_worker.failed.connect(self._github_update_failed)
+                self._install_worker.start()
             else:
                 from PySide6.QtCore import QUrl
                 QDesktopServices.openUrl(QUrl.fromLocalFile(result["path"]))
-                QMessageBox.information(self, "Обновление загружено",
-                                        f"Новая сборка загружена и проверена: \n{result['path']}\n\nПри запуске из исходного кода EXE автоматически не заменяется.")
-                self.update_status.setText("Обновление скачано")
+                self.update_status.setText("Обновление скачано и проверено")
+                self.update_progress.setValue(100)
+                self.update_button.setEnabled(True)
+                QMessageBox.information(
+                    self, "Обновление загружено",
+                    f"Новая сборка загружена и проверена:\\n{result['path']}\\n\\n"
+                    "При запуске из исходного кода EXE автоматически не заменяется."
+                )
         except Exception as exc:
             self.update_status.setText("Ошибка установки обновления")
+            self.update_progress.setVisible(False)
+            self.update_button.setEnabled(True)
             QMessageBox.critical(self, "Установка обновления", str(exc))
+
+    def _self_update_prepared(self):
+        QMessageBox.information(
+            self,
+            "Установка обновления",
+            "Проверенный файл скопирован и подготовлен. Сейчас программа закроется; "
+            "установщик заменит EXE и автоматически запустит новую версию."
+        )
+        QApplication.quit()
 
     def _update_clock(self):
         self.clock_label.setText(datetime.now().astimezone().strftime("%d.%m.%Y  %H:%M:%S"))
