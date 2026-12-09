@@ -5075,7 +5075,13 @@ class ConnectionWindow(QMainWindow):
         output = QPlainTextEdit()
         output.setReadOnly(True)
         output.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        output.setPlainText(format_phasor_diagnostics(self.phasor_bundle, self.ct_side))
+        diagnostic_text = format_phasor_diagnostics(self.phasor_bundle, self.ct_side)
+        language_manager = getattr(QApplication.instance(), "interface_language", None)
+        if language_manager is not None:
+            diagnostic_text = "\n".join(
+                language_manager.translate(line) for line in diagnostic_text.splitlines()
+            )
+        output.setPlainText(diagnostic_text)
         layout.addWidget(output)
         close_button = QPushButton("Закрыть")
         close_button.clicked.connect(dialog.accept)
