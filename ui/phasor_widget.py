@@ -11,7 +11,7 @@ from PySide6.QtCore import Qt, Signal, QRectF, QPointF
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QFileDialog, QDoubleSpinBox, QFrame, QHeaderView, QHBoxLayout, QLabel,
-    QMessageBox, QPushButton, QPlainTextEdit, QSizePolicy, QTableWidget,
+    QApplication, QMessageBox, QPushButton, QPlainTextEdit, QSizePolicy, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -24,6 +24,12 @@ from services.phasor_sources import (
     GRID_CURRENT_PHASE_WAVEFORM_ADDRESSES, LOAD_CURRENT_PHASE_WAVEFORM_ADDRESSES,
     VOLTAGE_PHASE_WAVEFORM_ADDRESSES,
 )
+
+
+def _tr(text: str) -> str:
+    app = QApplication.instance()
+    manager = getattr(app, "interface_language", None) if app is not None else None
+    return manager.translate(text) if manager is not None else text
 
 
 PHASES = ("L1", "L2", "L3")
@@ -120,7 +126,7 @@ class PhasorDiagram(QWidget):
             y = cy - (radius + 15) * math.sin(radians)
             painter.drawText(QRectF(x - 28, y - 10, 56, 20), Qt.AlignmentFlag.AlignCenter, title)
         if self.snapshot is None:
-            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, "Ожидание измерений")
+            painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, _tr("Ожидание измерений"))
             return
 
         groups = {"U": self.snapshot.voltage, "I": self.snapshot.current,
