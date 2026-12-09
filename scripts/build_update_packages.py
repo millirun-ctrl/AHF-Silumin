@@ -175,19 +175,18 @@ def main() -> int:
             if old_files.get(item["path"]) != item["sha256"].lower()
         ]
         deleted = sorted(set(old_files) - set(new_by_path))
-        if changed or deleted:
-            patch_name = f"AHF-Silumin-Patch-from-{old_version}.zip"
-            write_update_zip(
-                dist / patch_name,
-                payload,
-                manifest,
-                changed,
-                "patch",
-                old_version,
-                deleted,
-            )
-        else:
-            print("No file changes compared with previous release; no delta archive required.")
+        patch_name = f"AHF-Silumin-Patch-from-{old_version}.zip"
+        write_update_zip(
+            dist / patch_name,
+            payload,
+            manifest,
+            changed,
+            "patch",
+            old_version,
+            deleted,
+        )
+        if not changed and not deleted:
+            print("No application files changed; created a tiny manifest-only patch.")
     else:
         print("No incremental patch created for the first installer migration release.")
     return 0
