@@ -1750,3 +1750,67 @@ TRANSLATIONS.update({
     "измеренная частота не соответствует одному полному периоду в 128-точечном буфере": "measured frequency does not correspond to one complete period in the 128-point buffer",
     "в буфере один период; временная структура согласуется": "one period is present in the buffer; time structure is consistent"
 })
+
+
+# English templates for the formatted phasor diagnostics panel.
+TRANSLATIONS.update({
+    "  Запрос: {request.get('function', 'FC?')} 0x{address:04X}, количество {request.get('quantity', '—')} регистров": "  Request: {request.get('function', 'FC?')} 0x{address:04X}, quantity {request.get('quantity', '—')} registers",
+    "  Время отправки: {sent} · получения: {received}": "  Sent at: {sent} · received: {received}",
+    "  Причина: {request['error']}": "  Reason: {request['error']}",
+    "  {title} 0x{address:04X}: НЕ ПОЛУЧЕНО · {reason or 'ответ отсутствует'}": "  {title} 0x{address:04X}: NOT RECEIVED · {reason or 'no response'}",
+    "  {title} {function} 0x{address:04X}: НЕ ДЕКОДИРОВАНО · {raw_text} · {decode_status}": "  {title} {function} 0x{address:04X}: NOT DECODED · {raw_text} · {decode_status}",
+    "  I L1/L2/L3: не декодировано · CT Location не определён, отображение RMS требует выбранной ветви": "  I L1/L2/L3: not decoded · CT Location is undetermined; RMS display requires a selected source path",
+    "  Fs: {sine_fit.get('sample_rate_hz', '—')} Гц; частоты f берутся из регистров 0x007C/0x007E/0x0080.": "  Fs: {sine_fit.get('sample_rate_hz', '—')} Hz; frequencies f are read from registers 0x007C/0x007E/0x0080.",
+    "  Группа {title}: {fit.get('status', 'нет выборки')} · {fit.get('reason', 'осциллограмма ещё не прочитана')}": "  Group {title}: {fit.get('status', 'no sample')} · {fit.get('reason', 'waveform has not been read yet')}",
+    "    {title} {phase}: данных нет": "    {title} {phase}: no data",
+    "    {title} {phase}: addr={item.get('register_address', '—')} · {item.get('register_count', '—')} рег. · ": "    {title} {phase}: addr={item.get('register_address', '—')} · {item.get('register_count', '—')} registers · ",
+    "N={item.get('sample_count', 0)} · f={item.get('frequency_hz', '—')} Гц · ": "N={item.get('sample_count', 0)} · f={item.get('frequency_hz', '—')} Hz · ",
+    "T={item.get('expected_period_ms', '—')} мс · буфер={item.get('buffer_duration_ms', '—')} мс / ": "T={item.get('expected_period_ms', '—')} ms · buffer={item.get('buffer_duration_ms', '—')} ms / ",
+    "{item.get('expected_cycles_in_buffer', '—')} периода · Fs={item.get('sample_rate_hz', sine_fit.get('sample_rate_hz', '—'))} Гц · ": "{item.get('expected_cycles_in_buffer', '—')} cycles · Fs={item.get('sample_rate_hz', sine_fit.get('sample_rate_hz', '—'))} Hz · ",
+    "Δt частота/захват={item.get('frequency_waveform_delta_ms', '—')} мс · ": "Δt frequency/capture={item.get('frequency_waveform_delta_ms', '—')} ms · ",
+    "φ-кандидат={item.get('phase_candidate_deg', item.get('phase_deg', '—'))}° · ": "φ candidate={item.get('phase_candidate_deg', item.get('phase_deg', '—'))}° · ",
+    "φ-принятая={item.get('phase_deg', '—')}° · старый одно-периодный кандидат=": "φ accepted={item.get('phase_deg', '—')}° · legacy single-period candidate=",
+    "{item.get('legacy_single_period_phase_deg', '—')}° · остаток={item.get('residual_rms_counts', '—')} · ": "{item.get('legacy_single_period_phase_deg', '—')}° · residual={item.get('residual_rms_counts', '—')} · ",
+    "R²={item.get('explained_fraction', '—')} · SNR={item.get('snr_db', '—')} дБ · ": "R²={item.get('explained_fraction', '—')} · SNR={item.get('snr_db', '—')} dB · ",
+    "уникальных={item.get('unique_sample_count', '—')} · клиппинг={item.get('clipped_sample_count', '—')} · ": "unique samples={item.get('unique_sample_count', '—')} · clipped samples={item.get('clipped_sample_count', '—')} · ",
+    "Δφ окна 64/64={item.get('window_phase_delta_deg', '—')}° · ": "Δφ between 64/64 windows={item.get('window_phase_delta_deg', '—')}° · ",
+    "статус={item.get('status', '—')} ({item.get('reason', '')})": "status={item.get('status', '—')} ({item.get('reason', '')})",
+    "      время частоты: {_timestamp(frequency_read_at[0] if len(frequency_read_at) > 0 else None)} → ": "      frequency timestamp: {_timestamp(frequency_read_at[0] if len(frequency_read_at) > 0 else None)} → ",
+    "      запрос: отправка {_timestamp(meta.get('sent_at'))}, приём {_timestamp(meta.get('received_at'))}, ": "      request: sent {_timestamp(meta.get('sent_at'))}, received {_timestamp(meta.get('received_at'))}, ",
+    "длительность {meta.get('duration_ms', '—')} мс, успех={meta.get('success', False)}, ошибка={meta.get('error') or 'нет'}": "duration {meta.get('duration_ms', '—')} ms, success={meta.get('success', False)}, error={meta.get('error') or 'none'}",
+    "      первые 64 Uint8: ": "      first 64 Uint8 samples: ",
+    "      следующие 64 Uint8: ": "      next 64 Uint8 samples: "
+})
+
+FRAGMENT_TRANSLATIONS.update({
+    "Запрос: ": "Request: ",
+    "количество ": "quantity ",
+    " регистров": " registers",
+    "Время отправки:": "Sent at:",
+    "получения:": "received:",
+    "Причина:": "Reason:",
+    "НЕ ПОЛУЧЕНО": "NOT RECEIVED",
+    "ответ отсутствует": "no response",
+    "НЕ ДЕКОДИРОВАНО": "NOT DECODED",
+    "нет выборки": "no sample",
+    "осциллограмма ещё не прочитана": "waveform has not been read yet",
+    "данных нет": "no data",
+    " рег. ": " registers ",
+    " периода": " cycles",
+    "буфер=": "buffer=",
+    "частоты f берутся из регистров": "frequencies f are read from registers",
+    "старый одно-периодный кандидат=": "legacy single-period candidate=",
+    "остаток=": "residual=",
+    "уникальных=": "unique samples=",
+    "клиппинг=": "clipped samples=",
+    "статус=": "status=",
+    "приём": "received",
+    "длительность": "duration",
+    "успех=": "success=",
+    "ошибка=": "error=",
+    "первые 64 Uint8:": "first 64 Uint8 samples:",
+    "следующие 64 Uint8:": "next 64 Uint8 samples:",
+    "не декодировано": "not decoded",
+    "не определён": "not determined",
+    "не указано": "not specified"
+})
