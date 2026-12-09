@@ -1827,3 +1827,18 @@ FRAGMENT_TRANSLATIONS.update({
     "не определён": "not determined",
     "не указано": "not specified"
 })
+
+
+# Exact composite labels used by the sidebar buttons and uppercase panel headings.
+TRANSLATIONS.update({
+    "▦    Состояние": "▦    Status",
+    "◎    Фазор сети": "◎    Grid phasor",
+    "◉    Измерения": "◉    Measurements",
+    "∿    Гармоники": "∿    Harmonics",
+    "▤    Параметры": "▤    Parameters",
+    "⚙    Настройка фильтра": "⚙    Filter settings",
+    "♧    Журнал событий": "♧    Event log",
+    "⚠    Журнал аварий": "⚠    Fault log",
+    "⌁    Подключение": "⌁    Connection",
+    "КАТАЛОГ РЕГИСТРОВ ПО КАТЕГОРИЯМ": "REGISTER CATALOG BY CATEGORY"
+})
