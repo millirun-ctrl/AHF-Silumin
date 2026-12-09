@@ -14,7 +14,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from PySide6.QtCore import QThread, Signal, QStandardPaths
+from PySide6.QtCore import QThread, Signal, QStandardPaths, QSettings
 
 from version import GITHUB_OWNER, GITHUB_REPOSITORY
 
@@ -354,6 +354,18 @@ class SelfUpdateWorker(QThread):
             if not executable_name or not (install_dir / executable_name).is_file():
                 raise RuntimeError("В установленной папке не найден основной EXE-файл.")
 
+            ui_language = str(
+                QSettings("Sinexcel AHF Control", "Sinexcel AHF Control").value("ui/interface_language", "ru")
+            )
+            if ui_language == "en":
+                update_error_prefix = "Could not complete the AHF Control update: "
+                update_log_label = "Log: "
+                update_window_title = "AHF Control Update"
+            else:
+                update_error_prefix = "Не удалось завершить обновление AHF Control: "
+                update_log_label = "Журнал: "
+                update_window_title = "Обновление AHF Control"
+
             ps_lines = [
                 "param([int]$ParentPid,[string]$InstallDir,[string]$StageDir,[string]$ExeName)",
                 '$ErrorActionPreference = "Stop"',
@@ -381,10 +393,10 @@ class SelfUpdateWorker(QThread):
                 '    Copy-Item -LiteralPath (Join-Path $stageRoot "install_manifest.json") -Destination (Join-Path $installRoot "install_manifest.json") -Force',
                 "    Start-Process -FilePath (Join-Path $installRoot $ExeName) -WorkingDirectory $installRoot",
                 "} catch {",
-                "    $message = 'Не удалось завершить обновление AHF Control: ' + $_.Exception.Message",
+                f"    $message = '{update_error_prefix}' + $_.Exception.Message",
                 "    $log = Join-Path $env:TEMP 'AHF-Control-Update-Error.log'",
                 "    Set-Content -LiteralPath $log -Value $message -Encoding UTF8",
-                "    try { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show($message + [Environment]::NewLine + 'Журнал: ' + $log, 'Обновление AHF Control') | Out-Null } catch {}",
+                f"    try {{ Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.MessageBox]::Show($message + [Environment]::NewLine + '{update_log_label}' + $log, '{update_window_title}') | Out-Null }} catch {{}}",
                 "}",
             ]
             script = stage / "apply_update.ps1"
