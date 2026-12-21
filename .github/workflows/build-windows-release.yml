@@ -5,25 +5,17 @@ on:
     branches:
       - main
     paths:
-      - "*.py"
-      - "**.py"
-      - "*.bat"
+      - "version.py"
       - "*.spec"
       - "*.iss"
       - "requirements.txt"
-      - "registers/**"
-      - "ui/**"
-      - "services/**"
-      - "communication/**"
-      - "scripts/**"
-      - "tests/**"
       - "installer/**"
-      - ".github/workflows/**"
+      - "scripts/build_update_packages.py"
   workflow_dispatch:
 
 concurrency:
   group: ahf-windows-release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -39,6 +31,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
 
       - name: Read application version
         id: version
