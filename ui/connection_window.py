@@ -1170,7 +1170,7 @@ class ConnectionWindow(QMainWindow):
             self.phasor_vector_checks.append(check); vector_row.addWidget(check)
         vector_row.addWidget(label("Сплошная — U · пунктир — I"))
         vector_row.addStretch(1)
-        self.phasor_export_button = QPushButton("Сохранить CSV")
+        self.phasor_export_button = QPushButton("Сохранить")
         self.phasor_import_button = QPushButton("Открыть CSV")
         self.phasor_diagnostics_button = QPushButton("Диагностика данных")
         self.phasor_export_button.clicked.connect(self._export_phasor_csv)
@@ -5309,9 +5309,23 @@ class ConnectionWindow(QMainWindow):
         if not bundle:
             QMessageBox.information(self, "Экспорт фазора", "Нет данных фазора для сохранения.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Сохранить захват фазора", "phasor_capture.csv", "CSV (*.csv)")
+        path, selected_filter = QFileDialog.getSaveFileName(
+            self, "Сохранить данные фазора", "phasor_capture.csv",
+            "CSV (*.csv);;PNG (*.png)", "CSV (*.csv)"
+        )
         if not path:
             return
+        if "PNG" in selected_filter:
+            path = str(Path(path).with_suffix(".png"))
+            try:
+                if not self.phasor_canvas.grab().save(path, "PNG"):
+                    raise OSError("Qt не смог записать изображение.")
+            except OSError as exc:
+                QMessageBox.critical(self, "Сохранение фазора", f"Не удалось сохранить PNG: {exc}")
+                return
+            QMessageBox.information(self, "Сохранение фазора", f"Изображение графика фазора сохранено:\\n{path}")
+            return
+        path = str(Path(path).with_suffix(".csv"))
         voltage = bundle.get("voltage_waveforms_by_phase") or {}
         current = bundle.get("load_current_waveforms_by_phase") or {}
         current_concat = bundle.get("waveforms", {}).get("load_current")
