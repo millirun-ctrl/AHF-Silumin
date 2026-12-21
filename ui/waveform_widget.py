@@ -787,7 +787,7 @@ class SignalWaveformPanel(QWidget):
         self.stop_button.clicked.connect(self.stop_capture)
         controls.addWidget(self.start_button)
         controls.addWidget(self.stop_button)
-        self.save_csv_button = QPushButton("Сохранить CSV")
+        self.save_csv_button = QPushButton("Сохранить")
         self.save_csv_button.setFixedHeight(28)
         self.save_csv_button.clicked.connect(self.export_csv)
         controls.addWidget(self.save_csv_button)
@@ -832,10 +832,23 @@ class SignalWaveformPanel(QWidget):
         if not self.frame:
             QMessageBox.information(self, "Экспорт осциллограммы", "Нет полученных данных для сохранения.")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Сохранить исходные регистры и отсчёты",
-                                               "waveform_capture.csv", "CSV (*.csv)")
+        path, selected_filter = QFileDialog.getSaveFileName(
+            self, "Сохранить осциллограмму", "waveform_capture.csv",
+            "CSV (*.csv);;PNG (*.png)", "CSV (*.csv)"
+        )
         if not path:
             return
+        if "PNG" in selected_filter:
+            path = str(Path(path).with_suffix(".png"))
+            try:
+                if not self.canvas.grab().save(path, "PNG"):
+                    raise OSError("Qt не смог записать изображение.")
+            except OSError as exc:
+                QMessageBox.critical(self, "Сохранение осциллограммы", f"Не удалось сохранить PNG: {exc}")
+                return
+            self.status_label.setText(f"Изображение осциллограммы сохранено: {path}")
+            return
+        path = str(Path(path).with_suffix(".csv"))
         channels = self.frame.get("oscilloscope_channels") or {}
         reads = self.frame.get("oscilloscope_channel_reads") or {}
         try:
