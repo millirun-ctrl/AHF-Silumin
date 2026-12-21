@@ -16,7 +16,7 @@ a = Analysis(
         ('ui/assets/silumin_vostok_logo.jpg', 'ui/assets'),
         ('ui/assets/arrow_*.svg', 'ui/assets'),
     ],
-    hiddenimports=collect_submodules('PySide6'),
+    hiddenimports=collect_submodules('PySide6') + collect_submodules('truststore'),
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

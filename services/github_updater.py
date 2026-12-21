@@ -6,12 +6,15 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
 import urllib.error
 import urllib.request
 import zipfile
+
+import truststore
 from pathlib import Path, PurePosixPath
 
 from PySide6.QtCore import QThread, Signal, QStandardPaths, QSettings
@@ -22,6 +25,9 @@ _REPO = f"{GITHUB_OWNER}/{GITHUB_REPOSITORY}"
 _API = f"https://api.github.com/repos/{_REPO}"
 _SETUP_ASSET = "AHF-Silumin-Setup.exe"
 _FULL_UPDATE_ASSET = "AHF-Silumin-FullUpdate.zip"
+
+# Use the Windows system certificate store (CryptoAPI) without disabling TLS checks.
+_SYSTEM_SSL_CONTEXT = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
 def _app_data_dir() -> Path:
@@ -51,7 +57,7 @@ def _request(url: str, accept: str = "application/vnd.github+json"):
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    return urllib.request.urlopen(request, timeout=60)
+    return urllib.request.urlopen(request, timeout=60, context=_SYSTEM_SSL_CONTEXT)
 
 
 def _safe_relative(value: str) -> str:
@@ -116,6 +122,23 @@ def _download_asset(asset: dict, expected_hash: str, temp_dir: Path, worker) -> 
         destination.unlink(missing_ok=True)
         raise RuntimeError(f"SHA-256 не совпал для {asset_name}. Файл удалён.")
     return destination, actual
+
+
+def _network_error_message(exc: urllib.error.URLError) -> str:
+    """Explain certificate-chain failures without weakening HTTPS verification."""
+    reason = getattr(exc, "reason", exc)
+    if (
+        isinstance(reason, ssl.SSLCertVerificationError)
+        or "CERTIFICATE_VERIFY_FAILED" in str(reason).upper()
+    ):
+        return (
+            "Не удалось проверить SSL-сертификат GitHub через хранилище сертификатов Windows. "
+            "Проверьте дату и время компьютера. Если сеть использует HTTPS-прокси или "
+            "проверку HTTPS антивирусом, корневой сертификат этой службы должен быть "
+            "установлен в Windows в «Доверенные корневые центры сертификации». "
+            "Проверка SSL остаётся включённой."
+        )
+    return str(exc)
 
 
 class GithubReleaseWorker(QThread):
@@ -206,6 +229,8 @@ class GithubReleaseWorker(QThread):
                 self.failed.emit("GitHub временно ограничил запросы. Повторите проверку позже.")
             else:
                 self.failed.emit(f"GitHub вернул HTTP {exc.code}.")
+        except urllib.error.URLError as exc:
+            self.failed.emit(_network_error_message(exc))
         except Exception as exc:
             self.failed.emit(str(exc))
 
