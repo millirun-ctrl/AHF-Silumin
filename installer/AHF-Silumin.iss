@@ -1,7 +1,7 @@
 ; Inno Setup installer for Silumin-Vostok AHF Control.
-; Compile with: ISCC.exe /DAppVersion=1.8.37 installer\AHF-Silumin.iss
+; Compile with: ISCC.exe /DAppVersion=1.8.38 installer\AHF-Silumin.iss
 #ifndef AppVersion
-  #define AppVersion "1.8.37"
+  #define AppVersion "1.8.38"
 #endif
 
 #define AppName "Silumin-Vostok AHF Control"

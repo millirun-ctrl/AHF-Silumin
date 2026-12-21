@@ -206,6 +206,8 @@ class PhasorEngine:
             status = quality.get("status", "недостоверный")
             if signal in ("I", "Comp") and angle is not None:
                 status = "предварительный · синхронность не подтверждена"
+            if angle is not None and quality.get("confidence") == "низкая":
+                status = "низкая достоверность · слабый сигнал"
             channels[key] = ChannelMeasurement(
                 key=key, signal=signal, phase=phase_name_from_index(index),
                 register_address=int(address or 0), raw_registers=tuple(raw or ()),
