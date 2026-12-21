@@ -1169,8 +1169,10 @@ class InterfaceLanguage(QObject):
         if original is None or current != previous:
             original = current
         target = self.translate(original) if self.language == 'en' else original
-        widget.setProperty(original_key, original)
-        widget.setProperty(display_key, target)
+        if widget.property(original_key) != original:
+            widget.setProperty(original_key, original)
+        if widget.property(display_key) != target:
+            widget.setProperty(display_key, target)
         if current != target:
             setter(target)
 
@@ -1181,8 +1183,10 @@ class InterfaceLanguage(QObject):
         if original is None or current != previous:
             original = current
         target = self.translate(original) if self.language == 'en' else original
-        data_setter(400, original)
-        data_setter(401, target)
+        if data_getter(400) != original:
+            data_setter(400, original)
+        if data_getter(401) != target:
+            data_setter(401, target)
         if current != target:
             setter(target)
 
@@ -1212,8 +1216,10 @@ class InterfaceLanguage(QObject):
                         if original is None or current != previous:
                             original = current
                         target = self.translate(original) if self.language == 'en' else original
-                        header.setData(400, original)
-                        header.setData(401, target)
+                        if header.data(400) != original:
+                            header.setData(400, original)
+                        if header.data(401) != target:
+                            header.setData(401, target)
                         if current != target:
                             header.setText(target)
                 for row in range(widget.rowCount()):
@@ -1227,8 +1233,10 @@ class InterfaceLanguage(QObject):
                         if original is None or current != previous:
                             original = current
                         target = self.translate(original) if self.language == 'en' else original
-                        item.setData(400, original)
-                        item.setData(401, target)
+                        if item.data(400) != original:
+                            item.setData(400, original)
+                        if item.data(401) != target:
+                            item.setData(401, target)
                         if current != target:
                             item.setText(target)
             finally:
@@ -1247,8 +1255,10 @@ class InterfaceLanguage(QObject):
                         if original is None or current != previous:
                             original = current
                         target = self.translate(original) if self.language == 'en' else original
-                        header.setData(col, 400, original)
-                        header.setData(col, 401, target)
+                        if header.data(col, 400) != original:
+                            header.setData(col, 400, original)
+                        if header.data(col, 401) != target:
+                            header.setData(col, 401, target)
                         if current != target:
                             header.setText(col, target)
                 stack = [widget.topLevelItem(i) for i in range(widget.topLevelItemCount())]
@@ -1261,8 +1271,10 @@ class InterfaceLanguage(QObject):
                         if original is None or current != previous:
                             original = current
                         target = self.translate(original) if self.language == 'en' else original
-                        item.setData(col, 400, original)
-                        item.setData(col, 401, target)
+                        if item.data(col, 400) != original:
+                            item.setData(col, 400, original)
+                        if item.data(col, 401) != target:
+                            item.setData(col, 401, target)
                         if current != target:
                             item.setText(col, target)
                     stack.extend(item.child(i) for i in range(item.childCount()))
@@ -1280,8 +1292,10 @@ class InterfaceLanguage(QObject):
                     if original is None or current != previous:
                         original = current
                     target = self.translate(original) if self.language == 'en' else original
-                    widget.setItemData(index, original, 400)
-                    widget.setItemData(index, target, 401)
+                    if widget.itemData(index, 400) != original:
+                        widget.setItemData(index, original, 400)
+                    if widget.itemData(index, 401) != target:
+                        widget.setItemData(index, target, 401)
                     if current != target:
                         widget.setItemText(index, target)
             finally:
@@ -1299,7 +1313,8 @@ class InterfaceLanguage(QObject):
                     stored['source'] = current
                 target = self.translate(stored['source']) if self.language == 'en' else stored['source']
                 stored['display'] = target
-                bar.setTabData(index, stored)
+                if bar.tabData(index) != stored:
+                    bar.setTabData(index, stored)
                 if current != target:
                     widget.setTabText(index, target)
             return
@@ -1315,8 +1330,10 @@ class InterfaceLanguage(QObject):
                     if original is None or current != previous:
                         original = current
                     target = self.translate(original) if self.language == 'en' else original
-                    item.setData(400, original)
-                    item.setData(401, target)
+                    if item.data(400) != original:
+                        item.setData(400, original)
+                    if item.data(401) != target:
+                        item.setData(401, target)
                     if current != target:
                         item.setText(target)
             finally:
@@ -1351,20 +1368,13 @@ class InterfaceLanguage(QObject):
         if event_type == QEvent.Type.Show:
             self.apply(obj)
         elif event_type == QEvent.Type.Paint and isinstance(
-            obj, (
-                QLabel, QPushButton, QCheckBox, QGroupBox, QDialog,
-                QTableWidget, QTreeWidget, QComboBox, QTabWidget,
-                QListWidget, QLineEdit, QPlainTextEdit, QAbstractSpinBox,
-                QAbstractItemView
-            )
+            obj, (QLabel, QPushButton, QCheckBox, QGroupBox, QDialog)
         ):
-            # Translate before the newly set text is painted, preventing flicker.
+            # Translate live text widgets before paint. Item views, combo-box
+            # models and custom-drawn canvases are deliberately excluded here:
+            # touching their models from Paint causes redundant model/view
+            # invalidation while charts and other widgets are being refreshed.
             self.apply(obj)
-        elif event_type == QEvent.Type.Paint:
-            # Item-view text is painted by the viewport child, not by the view.
-            parent = obj.parentWidget()
-            if isinstance(parent, QAbstractItemView):
-                self.apply(parent)
         return False
 
     def change(self, language):

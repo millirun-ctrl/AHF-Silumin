@@ -816,14 +816,12 @@ class SignalWaveformPanel(QWidget):
         return [combo.currentData() or "" for combo in self.signal_combos]
 
     def start_capture(self):
-        if not any(self.selected_channels()):
-            self.status_label.setText("Выберите хотя бы один канал для начала чтения осциллограмм.")
-            return
         self.capture_running = True
         self.start_button.setEnabled(False)
         self.stop_button.setEnabled(True)
         self.capture_changed.emit(True)
-        self.status_label.setText("Захват запущен · ожидание первого полного блока 128 отсчётов.")
+        if not any(self.selected_channels()):
+            self.status_label.setText("Выберите каналы для начала чтения осциллограмм.")
 
     def stop_capture(self):
         self.capture_running = False

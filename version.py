@@ -1,4 +1,4 @@
 """Application version and public GitHub Releases location."""
-APP_VERSION = "1.8.34"
+APP_VERSION = "1.8.35"
 GITHUB_OWNER = "millirun-ctrl"
 GITHUB_REPOSITORY = "AHF-Silumin"

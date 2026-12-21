@@ -36,6 +36,25 @@ class RepositorySanityTests(unittest.TestCase):
                 self.assertRegex(record["address"], r"^0x[0-9A-Fa-f]{4}$")
                 self.assertIn(record["access"], {"R", "W", "RW", "R/W"})
 
+
+    def test_localization_paint_filter_skips_item_models_and_custom_canvases(self) -> None:
+        source = (ROOT / "ui" / "interface_language.py").read_text(encoding="utf-8")
+        event_filter = source.split("    def eventFilter", 1)[1].split("    def change", 1)[0]
+        paint_branch = event_filter.split("elif event_type == QEvent.Type.Paint", 1)[1]
+        self.assertIn("(QLabel, QPushButton, QCheckBox, QGroupBox, QDialog)", paint_branch)
+        self.assertNotIn("QTableWidget", paint_branch)
+        self.assertNotIn("QTreeWidget", paint_branch)
+        self.assertNotIn("QComboBox", paint_branch)
+        self.assertNotIn("QAbstractItemView", paint_branch)
+        self.assertNotIn("parentWidget()", paint_branch)
+
+    def test_translation_model_data_is_written_only_when_changed(self) -> None:
+        source = (ROOT / "ui" / "interface_language.py").read_text(encoding="utf-8")
+        self.assertIn("if widget.itemData(index, 400) != original:", source)
+        self.assertIn("if widget.itemData(index, 401) != target:", source)
+        self.assertIn("if item.data(400) != original:", source)
+        self.assertIn("if item.data(401) != target:", source)
+
     def test_english_sidebar_and_register_catalog_labels_exist(self) -> None:
         expected = {
             "▦    Состояние": "▦    Status",
