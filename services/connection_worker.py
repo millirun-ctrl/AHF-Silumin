@@ -560,100 +560,30 @@ class ConnectionWorker(QThread):
         return self._read_three_phase_waveforms(client, LOAD_CURRENT_PHASE_WAVEFORM_ADDRESSES, "I")
 
     @staticmethod
-    def _scope_reference_rms(analog_registers: list[int | None] | None, key: str) -> float | None:
-        """Return the matching measured RMS value, when the ordinary analog poll has it."""
-        if not analog_registers:
-            return None
-        config = OSCILLOSCOPE_CHANNELS.get(key)
-        if not config:
-            return None
-        rms_addresses = {
-            "voltage": (0x0076, 0x0078, 0x007A),
-            "load_current": (0x0000, 0x0002, 0x0004),
-            "compensation_current": (0x0052, 0x0054, 0x0056),
-            "grid_current": (0x0028, 0x002A, 0x002C),
-        }
-        address_set = rms_addresses.get(config["signal"])
-        if not address_set:
-            return None
-        try:
-            phase_index = ("L1", "L2", "L3").index(config["phase"])
-            address = address_set[phase_index]
-            words = analog_registers[address:address + 2]
-            if len(words) != 2 or any(value is None for value in words):
-                return None
-            high, low = int(words[0]), int(words[1])
-            if not (0 <= high <= 0xFFFF and 0 <= low <= 0xFFFF):
-                return None
-            value = struct.unpack(">f", struct.pack(">HH", high, low))[0]
-        except (IndexError, TypeError, ValueError, OverflowError, struct.error):
-            return None
-        return value if math.isfinite(value) and value > 1e-6 else None
-
-    @staticmethod
-    def _waveform_peak_to_peak(registers: list[int] | None) -> int | None:
-        """Measure variation of the 128 raw Uint8 samples without scaling them."""
-        if registers is None or len(registers) != 64:
-            return None
-        samples = [byte for word in registers for byte in ((word >> 8) & 0xFF, word & 0xFF)]
-        return max(samples) - min(samples)
-
-    @staticmethod
-    def _read_single_scope_channel(
-        client: ModbusTCP, key: str, reference_rms: float | None = None
-    ) -> tuple[list[int] | None, dict]:
-        """Read one phase block; retry FC04 only when FC03 is flat despite live RMS."""
+    def _read_single_scope_channel(client: ModbusTCP, key: str) -> tuple[list[int] | None, dict]:
+        """Read only the selected 64-register Comp/Grid current channel."""
         config = OSCILLOSCOPE_CHANNELS[key]
         started_at = time.time()
         started = time.perf_counter()
         words = None
+        error = None
         function_code = None
-        selected_peak_to_peak = None
         errors = []
-        fallback_attempted = False
-        fallback_used = False
-        fallback_error = None
-
         for function, read in (("FC03", client.read_holding_registers),
                                ("FC04", client.read_input_registers)):
             try:
                 candidate = read(config["address"], 64)
                 if len(candidate) != 64:
                     raise ModbusError(f"Неполный ответ: получено {len(candidate)} из 64 регистров")
+                words = candidate
+                function_code = function
+                break
             except ModbusError as exc:
                 errors.append(f"{function}: {exc}")
-                if function == "FC04" and words is not None:
-                    fallback_error = str(exc)
-                continue
-
-            candidate_peak_to_peak = ConnectionWorker._waveform_peak_to_peak(candidate)
-            if words is None:
-                words = candidate
-                function_code = function
-                selected_peak_to_peak = candidate_peak_to_peak
-                # Keep FC03 as the preferred source when it contains a real trace.
-                # Some firmware returns a successful but constant FC03 placeholder;
-                # only in that case, and only while the corresponding RMS is live,
-                # probe FC04 for an actual waveform.
-                if (function == "FC03" and reference_rms is not None
-                        and candidate_peak_to_peak == 0):
-                    fallback_attempted = True
-                    continue
-                break
-
-            # A flat FC03 block is retained unless FC04 supplies actual variation.
-            if function == "FC04" and candidate_peak_to_peak is not None and candidate_peak_to_peak > 0:
-                words = candidate
-                function_code = function
-                selected_peak_to_peak = candidate_peak_to_peak
-                fallback_used = True
-            break
-
+        if words is None:
+            error = "; ".join(errors)
         ended = time.perf_counter()
         received_at = time.time()
-        flat_with_nonzero_rms = bool(
-            reference_rms is not None and selected_peak_to_peak == 0
-        )
         return words, {
             "address": config["address"],
             "function": function_code,
@@ -662,14 +592,8 @@ class ConnectionWorker(QThread):
             "received_at": received_at,
             "duration_ms": (ended - started) * 1000.0,
             "register_count": len(words) if words is not None else 0,
-            "success": words is not None,
-            "error": None if words is not None else "; ".join(errors),
-            "fallback_attempted": fallback_attempted,
-            "fallback_used": fallback_used,
-            "fallback_error": fallback_error,
-            "sample_peak_to_peak": selected_peak_to_peak,
-            "reference_rms": reference_rms,
-            "flat_with_nonzero_rms": flat_with_nonzero_rms,
+            "success": words is not None and error is None,
+            "error": error,
         }
 
     def _read_register_catalog(self, client: ModbusTCP, records=None) -> tuple[dict[str, int | bool], str]:
@@ -1292,7 +1216,7 @@ class ConnectionWorker(QThread):
                                 captured_channels = {}
                                 captured_reads = {}
                                 for key in request_keys:
-                                    words, metadata = self._read_single_scope_channel(page_reader, key, self._scope_reference_rms(analog, key))
+                                    words, metadata = self._read_single_scope_channel(page_reader, key)
                                     metadata["batch_id"] = waveform_batch_id
                                     captured_channels[key] = words
                                     captured_reads[key] = metadata
@@ -1360,7 +1284,7 @@ class ConnectionWorker(QThread):
                                         if self._page_token != page_token or not self._priority_register_writes.empty() or not self._register_writes.empty():
                                             break
                                         key = f"{group}_{phase}"
-                                        channels[key], reads[key] = self._read_single_scope_channel(page_reader, key, self._scope_reference_rms(analog, key))
+                                        channels[key], reads[key] = self._read_single_scope_channel(page_reader, key)
                                     if len(channels) == 3 and self._page_token == page_token:
                                         dashboard_waveform = {"group": group, "channels": channels, "reads": reads}
                                 dashboard_initial = max(0, dashboard_initial - 1)

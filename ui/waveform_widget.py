@@ -803,24 +803,27 @@ class SignalWaveformPanel(QWidget):
         self.status_label = QLabel("Ожидание подключения. Выбирайте только каналы, которые нужно читать.")
         self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet("color:#f4bd4f;font-size:10px")
-        # Keep diagnostics available to the widget logic/tooltips without
-        # taking vertical space from the live graph.
-        self.status_label.hide()
-        self.stats_label = QLabel("Сырые коды UInt8 (0–255), автошкала. Пересчёт в В/А недоступен: формула нормализации не подтверждена.")
+        # Keep one compact live status line below the graph so read failures
+        # and incomplete Modbus blocks are visible to the operator.
+        self.status_label.setMaximumHeight(34)
+        self.stats_label = QLabel("Сырые коды UInt8 (0–255); пересчёт в В/А не выполняется без подтверждённой формулы.")
         self.stats_label.setWordWrap(True)
         self.stats_label.setStyleSheet("color:#9fb0c5;font-size:10px")
         self.stats_label.hide()
+        root.addWidget(self.status_label)
 
     def selected_channels(self) -> list[str]:
         return [combo.currentData() or "" for combo in self.signal_combos]
 
     def start_capture(self):
+        if not any(self.selected_channels()):
+            self.status_label.setText("Выберите хотя бы один канал для начала чтения осциллограмм.")
+            return
         self.capture_running = True
         self.start_button.setEnabled(False)
         self.stop_button.setEnabled(True)
         self.capture_changed.emit(True)
-        if not any(self.selected_channels()):
-            self.status_label.setText("Выберите каналы для начала чтения осциллограмм.")
+        self.status_label.setText("Захват запущен · ожидание первого полного блока 128 отсчётов.")
 
     def stop_capture(self):
         self.capture_running = False
