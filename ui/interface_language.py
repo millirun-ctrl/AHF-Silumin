@@ -1842,3 +1842,9 @@ TRANSLATIONS.update({
     "⌁    Подключение": "⌁    Connection",
     "КАТАЛОГ РЕГИСТРОВ ПО КАТЕГОРИЯМ": "REGISTER CATALOG BY CATEGORY"
 })
+
+
+# Diagnostic status shown when a register block is valid but contains no waveform variation.
+FRAGMENT_TRANSLATIONS.update({
+    "Плоский waveform-ответ при ненулевом RMS:": "Flat waveform block despite non-zero RMS: ",
+})

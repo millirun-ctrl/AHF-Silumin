@@ -45,7 +45,7 @@ from services.phasor_sources import (
     phasor_config,
 )
 from ui.waveform_widget import SignalWaveformPanel, MultiSignalWaveformCanvas
-from services.waveform_analysis import decode_phase_waveform_block
+from services.waveform_analysis import OSCILLOSCOPE_CHANNELS, decode_phase_waveform_block
 from ui.phasor_widget import PhasorWidget
 from ui.histogram_widget import HistogramChart
 from services.histogram_codec import decode_float32_be
@@ -5564,7 +5564,21 @@ class ConnectionWindow(QMainWindow):
                 canvas = self.dashboard_waveforms[key]
                 canvas.set_channels(decoded, dashboard["reads"])
                 canvas.set_axis(self.waveform_panel.axis_combo.currentData(), frequency if frequency and math.isfinite(frequency) and frequency > 0 else None)
-                self.dashboard_waveform_labels[key].setText(datetime.now().strftime("%H:%M:%S") if all(decoded.values()) else "Неполные данные")
+                flat_channels = [
+                    OSCILLOSCOPE_CHANNELS[channel_key]["label"]
+                    for channel_key, metadata in dashboard.get("reads", {}).items()
+                    if channel_key in OSCILLOSCOPE_CHANNELS
+                    and channel_key.startswith(key + "_")
+                    and metadata.get("flat_with_nonzero_rms")
+                ]
+                if flat_channels:
+                    self.dashboard_waveform_labels[key].setText(
+                        "Плоский waveform-ответ при ненулевом RMS: " + ", ".join(flat_channels)
+                    )
+                elif len(decoded) == 3 and all(decoded.values()):
+                    self.dashboard_waveform_labels[key].setText(datetime.now().strftime("%H:%M:%S"))
+                else:
+                    self.dashboard_waveform_labels[key].setText("Неполные данные")
         if sample.get("analog_fresh", True):
             self.trend_canvas.add_sample(grid_thd, load_thd)
         for row, key in enumerate(self.measure_keys):
