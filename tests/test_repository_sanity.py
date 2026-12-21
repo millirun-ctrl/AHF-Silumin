@@ -55,6 +55,23 @@ class RepositorySanityTests(unittest.TestCase):
         self.assertIn("if item.data(400) != original:", source)
         self.assertIn("if item.data(401) != target:", source)
 
+
+    def test_measurements_waveform_canvas_uses_legacy_paint_path(self) -> None:
+        source = (ROOT / "ui" / "waveform_widget.py").read_text(encoding="utf-8")
+        canvas_start = source.index("class MultiSignalWaveformCanvas")
+        paint_start = source.index("    def paintEvent", canvas_start)
+        paint_end = source.index("\n    def ", paint_start + 5)
+        paint_method = source[paint_start:paint_end]
+        self.assertNotIn("_tr(", paint_method)
+        self.assertIn("painter.drawPath(path)", paint_method)
+        self.assertIn("SAMPLES_PER_PHASE", paint_method)
+
+    def test_waveform_translation_helper_has_qapplication_import(self) -> None:
+        source = (ROOT / "ui" / "waveform_widget.py").read_text(encoding="utf-8")
+        imports = source.split("from PySide6.QtWidgets import", 1)[1].split(")", 1)[0]
+        self.assertIn("QApplication", imports)
+        self.assertIn("def _tr(text: str)", source)
+
     def test_english_sidebar_and_register_catalog_labels_exist(self) -> None:
         expected = {
             "▦    Состояние": "▦    Status",

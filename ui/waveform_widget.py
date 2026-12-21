@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QHBoxLayout,
                                QLabel, QMessageBox, QPushButton, QSizePolicy, QVBoxLayout,
                                QSpinBox, QWidget)
 
@@ -678,10 +678,10 @@ class MultiSignalWaveformCanvas(QWidget):
             painter.setPen(QColor("#92a7c0"))
             painter.drawText(QRectF(x - 25, rect.bottom() + 3, 50, 16), Qt.AlignmentFlag.AlignHCenter, label)
         painter.setPen(QColor("#c7d6e7"))
-        axis_label = _tr("Время, мс · Δt=0,3125 мс · 128 точек сохранены") if self.axis_mode == "time" else (
-            _tr(f"Электрические градусы · f={self.frequency_hz:g} Hz · 128 точек сохранены")
-            if self.axis_mode == "degrees" and self.frequency_hz else
-            _tr("Индекс отсчёта (0–127) · сохранён полный буфер"))
+        axis_label = ("Время, мс · Δt=0,3125 мс · 128 точек сохранены" if self.axis_mode == "time" else
+                      f"Электрические градусы · f={self.frequency_hz:g} Hz · 128 точек сохранены"
+                      if self.axis_mode == "degrees" and self.frequency_hz else
+                      "Индекс отсчёта (0–127) · сохранён полный буфер")
         if self.engineering_mode:
             painter.drawText(QRectF(64, self.height() - 18, rect.width(), 15),
                              Qt.AlignmentFlag.AlignHCenter, axis_label)
@@ -708,9 +708,9 @@ class MultiSignalWaveformCanvas(QWidget):
                     path.lineTo(x, y)
             painter.setPen(QPen(self.COLORS[slot], 1.5))
             painter.drawPath(path)
-            description = _tr(OSCILLOSCOPE_CHANNELS[key]["phase"] if self.compact else OSCILLOSCOPE_CHANNELS[key]["label"])
+            description = OSCILLOSCOPE_CHANNELS[key]["phase"] if self.compact else OSCILLOSCOPE_CHANNELS[key]["label"]
             if meta.get("error"):
-                suffix = _tr(" · ошибка чтения")
+                suffix = " · ошибка чтения"
             elif meta.get("received_at"):
                 suffix = f" · {datetime.fromtimestamp(meta['received_at']).strftime('%H:%M:%S')}"
             else:
@@ -727,9 +727,8 @@ class MultiSignalWaveformCanvas(QWidget):
         if not visible and self.engineering_mode:
             painter.setPen(QColor("#9fb0c5"))
             painter.drawText(rect, Qt.AlignmentFlag.AlignCenter,
-                             _tr("Выберите до трёх сигналов и подключитесь к AHF для чтения осциллограмм."))
+                             "Выберите до трёх сигналов и подключитесь к AHF для чтения осциллограмм.")
         painter.end()
-
 
 class SignalWaveformPanel(QWidget):
     """Three independently selected live waveform channels on Measurements page."""
@@ -803,14 +802,13 @@ class SignalWaveformPanel(QWidget):
         self.status_label = QLabel("Ожидание подключения. Выбирайте только каналы, которые нужно читать.")
         self.status_label.setWordWrap(True)
         self.status_label.setStyleSheet("color:#f4bd4f;font-size:10px")
-        # Keep one compact live status line below the graph so read failures
-        # and incomplete Modbus blocks are visible to the operator.
-        self.status_label.setMaximumHeight(34)
-        self.stats_label = QLabel("Сырые коды UInt8 (0–255); пересчёт в В/А не выполняется без подтверждённой формулы.")
+        # Keep diagnostics available to the widget logic/tooltips without
+        # taking vertical space from the live graph.
+        self.status_label.hide()
+        self.stats_label = QLabel("Сырые коды UInt8 (0–255), автошкала. Пересчёт в В/А недоступен: формула нормализации не подтверждена.")
         self.stats_label.setWordWrap(True)
         self.stats_label.setStyleSheet("color:#9fb0c5;font-size:10px")
         self.stats_label.hide()
-        root.addWidget(self.status_label)
 
     def selected_channels(self) -> list[str]:
         return [combo.currentData() or "" for combo in self.signal_combos]
